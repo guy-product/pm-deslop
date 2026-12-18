@@ -356,7 +356,12 @@ def title_lines(text):
     its place and none is evidence of a name: a heading, a "Title:" or "Subject:" line, or the
     text's first line when it has no sentence stop at its end. Title Case means every word of 4
     letters or more, small words aside, starts with a capital, and there are 2 or more of them.
-    A first line with no label needs no comma either: "Maren Holt, Priya Shah" is a list."""
+    A first line with no label needs no comma either: "Maren Holt, Priya Shah" is a list.
+
+    A hype title ("Group By Is Here!", "**Live ETAs Are Here!**"), on any line, is a title too:
+    3 words or more, every one capitalised, small words included, and the line ends on "!". A
+    name there still counts with evidence, as in any title. Without this, cutting such a title
+    failed verify on "By Is Here"."""
     out = set()
     lines = text.split("\n")
     first = next((i for i, ln in enumerate(lines) if ln.strip()), None)
@@ -364,6 +369,9 @@ def title_lines(text):
         lab = _TITLE_LABEL.match(line)
         if _LEAD_LABEL.match(line):
             # "Limits:" on a line of its own leads the list under it: a label, not a name.
+            out.add(i)
+            continue
+        if not lab and _hype_title(line):
             out.add(i)
             continue
         if not lab and i != first:
@@ -377,6 +385,19 @@ def title_lines(text):
         if len(big) >= 2 and all(w[0].isupper() for w in big):
             out.add(i)
     return out | header_rows(text)
+
+
+def _hype_title(line):
+    """A line that is a shouted title: 3 words or more, every one capitalised, ending on "!"
+    (bold or not). Not a bullet, and no other stop or comma inside it."""
+    s = line.strip()
+    if not s or _BULLET.match(line) or not s.rstrip("*_ \t").endswith("!"):
+        return False
+    body = s.strip("*! \t")
+    if re.search(r"[.?:;,]", body):
+        return False
+    ws = _ALPHA_WORD.findall(body)
+    return len(ws) >= 3 and all(w[0].isupper() for w in ws)
 
 
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
@@ -471,6 +492,14 @@ def prose_words(t):
     return words(QUOTED.sub(" ", BLOCKQUOTE.sub(" ", t)))
 
 
+def budget(text, target):
+    """(input prose words, the most a rewrite may keep at target percent). Counted on prose, as
+    verify measures the cut, so a rewrite that meets the budget clears verify --draft. A model
+    cannot count its own words, so the number comes from here."""
+    n = prose_words(text) or words(text)
+    return n, int(n * float(target) / 100)
+
+
 ACRONYM = re.compile(r"\b[A-Z][A-Z0-9]{1,7}s?\b")
 CAPWORD = re.compile(r"\b[A-Z][a-z][A-Za-z0-9]*\b")
 
@@ -495,9 +524,13 @@ def name_set(text, known=frozenset(), cut=frozenset()):
         return out
     seen = {w.lower() for n in out for w in n.split()}
     lines = text.split("\n")
+    lowers = lower_words(text)
     base = 0
     for i, line in enumerate(lines):
         if i in titles:
+            # A hype title capitalises ordinary words ("By Is Here"); a word in it that is no
+            # ordinary word (plain_word: "Maren", not "Faster") is still read as a name.
+            hype = _hype_title(line)
             for m in ACRONYM.finditer(line):
                 if base + m.start() not in cut and m.group(0) not in NOT_NAME and m.group(0).lower() not in CUR_WORD:
                     out.add(m.group(0))
@@ -505,7 +538,7 @@ def name_set(text, known=frozenset(), cut=frozenset()):
                 w = strip_poss(m.group(0))
                 if base + m.start() in cut or w in NOT_NAME:
                     continue
-                if w.lower() in known or w.lower() in seen or _strong_name(w):
+                if w.lower() in known or w.lower() in seen or _strong_name(w) or (hype and not plain_word(w, lowers)):
                     out.add(w)
         base += len(line) + 1
     return out

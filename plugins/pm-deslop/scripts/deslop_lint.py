@@ -393,8 +393,25 @@ def _fix_signpost(m):
     return m.group("lead") + m.group("next").upper()
 
 
+_INTERJECTION = re.compile(r"(?i)^([ \t]*)(?:certainly|sure|absolutely|of course|great question|good question)"
+                          r"![ \t]*$")
+
+
+def _fix_drop_interjection(m):
+    """'Certainly! The export runs nightly.' -> 'The export runs nightly.' Only a lone chatbot
+    interjection with its "!" at the start of a line or a sentence goes; the sentence after it
+    stays. A match with more in it ("Sure! Here's") is left to you."""
+    hit = _INTERJECTION.match(m.group(0))
+    if not hit:
+        return None
+    before = m.string[:m.start()]
+    if before and not before.endswith("\n") and not re.search(r"[.!?][ \t]+$|[.!?]$", before):
+        return None
+    return hit.group(1)
+
+
 FIXERS = {"em-dash": _fix_em_dash, "curly-quote": _fix_curly, "drop-sentence": _fix_drop_sentence,
-          "drop-lead-in": _fix_drop_lead_in, "signpost": _fix_signpost}
+          "drop-lead-in": _fix_drop_lead_in, "signpost": _fix_signpost, "drop-interjection": _fix_drop_interjection}
 FLAG_BITS = {"i": re.I, "m": re.M, "s": re.S, "x": re.X}
 
 

@@ -1040,6 +1040,18 @@ def run_hook(event, stdin, cfg):
     if event == "session":
         import deslop_learn as LL  # noqa: PLC0415
         return 0, LL.hook_session(payload, cfg)
+    if event == "prompt":
+        import deslop_auto as A  # noqa: PLC0415
+        return 0, A.hook_prompt(payload, cfg)
+    if event == "stop" and cfg.get("auto"):
+        # The send gate first; the automatic pass holds the turn only when the gate lets it end.
+        out = hook_stop(payload, cfg)
+        if out is None or out.get("decision") != "block":
+            import deslop_auto as A  # noqa: PLC0415
+            held = A.auto_stop(payload, cfg)
+            if held is not None:
+                return 0, held
+        return 0, out
     fn = {"post": hook_post, "pre": hook_pre, "stop": hook_stop}.get(event)
     if fn is None:
         return 3, None

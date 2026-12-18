@@ -1,12 +1,14 @@
 #!/bin/bash
-# deslop hooks: run.sh post|pre|stop|session, with Claude Code's hook JSON on stdin.
+# deslop hooks: run.sh post|pre|stop|session|prompt, with Claude Code's hook JSON on stdin.
 # post: lint the lines a write changed (lint_hook option) and note gated files (gate option).
 # pre:  deny a send or clipboard copy whose text has no receipt (gate option).
 # stop: block the end of a turn while a gated file has no receipt (gate option).
+# prompt: an ask for text to send gets one line telling Claude to run /deslop on it (auto option);
+#         with auto on, stop also holds a turn once when such text skipped the pass.
 # session: once a session, tell Claude and the user that a major rule waits for a retire or keep.
 #          Always on; it starts Python only when <store>/proposals.json exists.
-# Both options are off by default. Each is on when its plugin option is true or config.json sets
-# it on. When neither is on, this exits before starting Python, whether or not Claude Code passes
+# All three options (gate, lint_hook, auto) are off by default. Each is on when its plugin option
+# is true or config.json sets it on. When none is on, this exits before starting Python, whether or not Claude Code passes
 # the options, so an idle install costs nothing. A config.json that names an option at all sends
 # the call to Python, which reads its value; so does any spelling this shell cannot read. The
 # shell only ever lets more through than Python acts on; tests/test_gate.py holds it to that.
@@ -70,11 +72,17 @@ cfg_on() {  # config.json names "$1": Python reads its value and decides
   [ -n "$CFG_ODD" ] || [[ "$CFG" == *"\"$1\""* ]]
 }
 gate_on() { on "${CLAUDE_PLUGIN_OPTION_GATE}" || cfg_on gate; }
+auto_on() { [ -z "$DESLOP_AUTO_OFF" ] && { on "${CLAUDE_PLUGIN_OPTION_AUTO}" || cfg_on auto; }; }
 case "$EVENT" in
-  pre|stop) gate_on || exit 0 ;;
+  pre) gate_on || exit 0 ;;
+  stop) gate_on || auto_on || exit 0 ;;
+  prompt) auto_on || exit 0 ;;
   post) gate_on || on "${CLAUDE_PLUGIN_OPTION_LINT_HOOK}" || cfg_on lint_hook || exit 0 ;;
 esac
-case "$EVENT" in pre|stop) [ -n "$DESLOP_GATE_OFF" ] && exit 0 ;; esac
+case "$EVENT" in
+  pre) [ -n "$DESLOP_GATE_OFF" ] && exit 0 ;;
+  stop) [ -n "$DESLOP_GATE_OFF" ] && ! auto_on && exit 0 ;;
+esac
 
 
 # pre runs on every Bash, PowerShell and mcp__ call, and most of them send nothing. Python is
