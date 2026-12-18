@@ -17,13 +17,13 @@ The fact checks compare tokens, not meaning. A sentence cut whole with no number
 
 1. `deslop.py fix` applies only swaps that cannot change what a sentence says: "in order to" becomes "to", and an em dash between two words becomes a comma, or a semicolon when a full clause follows it ("the delay; we know"), so the fix never makes a comma splice. A dash it cannot read is left to you. A fix that would drop a number or a capitalised word is skipped and left to you, so a sign-off sentence that also asks for "the 3 EU regions by Friday" stays.
 2. `deslop.py lint` flags what needs a person or a fact (a vague count, a long sentence, a sales word) and never rewrites it; a tool that guessed the real count would be inventing it.
-3. You, or Claude, tighten the text by hand.
+3. You, or Claude, tighten the text by hand. For a draft someone else wrote, `deslop.py budget` first prints the most words the rewrite may keep (40% by default), and the `/deslop` skill writes the new text fresh from a list of the draft's facts, in your [voice profile](voice.md) when you set one.
 4. `deslop.py verify before after` checks that the cut kept every fact it reads (see above for what it reads and misses). A dropped fact is reported as LOST, and an added negation ("not refunded") as ADDED. A value that may have moved to another subject, row or date is listed under CHECK THESE BY HAND for you to read; it does not fail the run. With a cut floor set (off by default), it also proves the prose shrank by that much.
 5. `deslop.py facts rewrite source...` flags each fact it reads in the rewrite that none of the sources hold, and lists a source's value that may stand with another subject here under CHECK THESE BY HAND, without failing.
 6. `deslop.py names` flags one thing called by two names, from name sets in your config, on the same line or on different lines. Only a name in brackets right after another, "BS (the Billing Service)", is a gloss and does not count.
 7. The score spreads each finding's weight over the text's length; a text passes at the pass mark (80 by default) with no error-level finding. So a text with only warnings can pass: a pass means no blocker, not that no stock phrase is left.
 8. `deslop.py check` runs all of the above and writes a receipt when everything passes.
-9. With the plugin's `gate` option on, hooks hold a send or the end of a turn until the text has a receipt.
+9. With the plugin's `gate` option on, hooks hold a send or the end of a turn until the text has a receipt. With `auto` on, an ask for text to send gets the pass without being asked ([Automatic de-slop](auto.md)).
 10. Your corrections become rules; your overrides retire them.
 
 What is never checked or changed: fenced code, YAML front matter, inline code, link targets, URLs, `>` blockquote lines and the words inside double quotes. Quoted text is somebody's own words.
@@ -35,12 +35,15 @@ What is never checked or changed: fenced code, YAML front matter, inline code, l
 | `deslop.py [lint] FILE...` | Findings, one per line. No file or `-` reads stdin | 0 clean, 1 findings |
 | `deslop.py fix FILE...` | Apply the safe fixes in place (stdin to stdout), report the rest | 0 clean, 1 findings |
 | `deslop.py score FILE [--pass-mark N]` | Findings plus the 0 to 100 score | 0 pass, 1 fail |
+| `deslop.py budget FILE [--target N]` | The most words a rewrite of this draft may keep: the draft target, 40% by default | 0 |
 | `deslop.py verify BEFORE AFTER` | Checked facts survived, and the prose shrank by the floor when one is set; moved values listed to check by hand | 0 pass, 1 fact lost or changed, 2 cut under the floor |
 | `deslop.py facts REWRITE SOURCE... [--names A,B] [--allow-drop TOKEN]` | Facts in the rewrite that no source holds; moved values listed to check by hand | 0 clean, 1 new facts |
 | `deslop.py names FILE` | One thing called by two names | 0 clean, 1 mixed |
 | `deslop.py check FILE` | Every check; a receipt when all pass | 0 receipt, 1 no receipt |
 | `deslop.py receipt FILE` | Does this exact text have a receipt? | 0 yes, 1 no |
 | `deslop.py rules [--json]` | Every rule that runs, with level, weight and whether it fixes | 0 |
+| `deslop.py voice` | Print your [voice profile](voice.md) | 0 printed, 1 none set |
+| `deslop.py voice measure FILE...` | The numbers a voice profile starts from, over texts you sent | 0 |
 | `deslop.py vale OUT_DIR [--style NAME] [--learned]` | Export the phrase rules as a Vale style | 0 |
 | `deslop.py learn ...` | [The learning loop](learning.md) | |
 | `deslop.py --version` | The plugin version, read from `plugin.json` | 0 |
@@ -54,6 +57,7 @@ Check options:
 - With neither, no fact check runs: check prints `facts: NOT RUN` and marks the receipt lint only. Set `require_facts` to refuse such a receipt
 - `--allow-drop "<exact fact>"` lets one fact go on purpose and lists it. For a negation you changed on purpose, give the word (`--allow-drop support`): it clears that negation in both fact checks
 - `--grew "<why>"` skips the floor when you asked for more content
+- `--draft` sets the floor to 100 minus the draft target (60% by default): a rewrite of a draft someone else wrote must keep at most the draft target of its words. `verify` takes it too
 - `--floor N` and `--pass-mark N` override the config. The floor is off (`0`) by default; set `"floor": 15` in `config.json` if every pass must shorten the text. With a floor on, a targeted edit you asked for (one phrase swapped) still passes with `--floor 0`; never cut text you were not asked to cut just to clear the floor
 
 For CI or a pre-commit hook, `deslop.py score --pass-mark 85 docs/*.md` exits 1 when any file fails.

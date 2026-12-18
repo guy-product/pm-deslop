@@ -9,19 +9,49 @@ The tool is `${CLAUDE_PLUGIN_ROOT}/scripts/deslop.py` (Python 3.10+, standard li
 
 ## Cut a draft
 
+First decide whose text it is. A draft someone else wrote (an AI draft, text you or a skill wrote in this session, a template, a teammate's text the user hands over to cut) is cut to the draft target: at most 40% of its words unless the config's `draft_target` says otherwise. Chat, email and ticket text too: there is no short-text exception for a draft. The user's own text, lines they wrote and did not hand over, is not cut to a target: change only what they asked for.
+
 1. Pick the target: the file the user named, the file you just wrote, or pasted text (write it to a file first).
 2. Copy it to a before file, for example `draft.before.md`. The fact checks compare against it.
-3. Run `deslop.py fix <file>`. It applies only swaps that cannot change meaning, and skips any fix that would drop a number or a name.
-4. Run `deslop.py <file>` and fix every finding by hand:
-   - Keep every fact, number, name, id, link and quote
+3. Their voice. Run `deslop.py voice`. When it prints a profile, note its opener and closer for this kind of text, its sentence length, the words they use and never use, and its checks list, and read 3 to 5 of its example texts of the same kind (a chat post, an email, a status, a doc section), picked by kind, never by topic. Match register and sentence shape; never copy content or phrases from the examples. No profile: write plainly, and do not guess a voice.
+4. For a draft, get the budget: `deslop.py budget <file>`. It prints the input's words and the most the new text may hold. You cannot count your own words reliably, so the number comes from here. Write to it, not near it.
+5. For a draft, write fresh from the facts. Editing line by line keeps the draft's voice. Instead:
+   - List every fact the reader needs, one line each: numbers, dates, names, links, owners, asks, risks
+   - List the frames (below), with the names or numbers that go with each
+   - Put the draft away and write the text from the fact list alone, in the user's voice, within the budget: the point first, end on the ask or the next step, and stop
+   - Run `deslop.py budget` on the new text. Its "Input" count must be at most the budget; over it, cut a whole sentence and count again
+6. Run `deslop.py fix <file>`. It applies only swaps that cannot change meaning, and skips any fix that would drop a number or a name.
+7. Run `deslop.py <file>` and fix every finding by hand:
+   - Keep every fact, number, name, id, link and quote the reader needs
    - Leave words inside double quotes and `>` blockquotes as they are
    - For `vague-quantifier`, `vague-subject` and `weasel`, get the real count or source. If you do not have it, write `[NEED SPECIFIC: what is missing]` and list it for the user. Never invent one
    - For `long-sentence` and `long-bullet`, split at the joint; do not cut content to get under the limit
-5. Tighten: the fewest words that keep the meaning. Split, merge and drop restated subjects. Every line must make sense on its own to the reader. Cut hard: the reader must never spend more effort on the text than it took to write. For a reply or comment, run the swap test: if a line would read just as well under someone else's post, cut it or replace it with what only this writer knows.
-6. Run the check, naming every file the facts come from:
+   - `semicolon` and `exclamation`, when the user turned them on, are fixed, not argued: two sentences or a comma; "!" only where the rule allows it
+8. Tighten: the fewest words that keep the meaning. Every line must make sense on its own to the reader. Cut hard: the reader must never spend more effort on the text than it took to write. For a reply or comment, run the swap test: if a line would read just as well under someone else's post, cut it or replace it with what only this writer knows.
+
+### What to cut whole
+
+What the reader already knows or never needed is not a fact to keep; it is a frame around one. Cut it whole, and name each name or number that goes with it with `--allow-drop` in the check:
+
+- Who asked for the work, and a pointer to where a fact is recorded ("as announced in", "per the ticket", "as noted in the tracker"): the reader can find it, and the fact stands without it
+- A recap of what the reader saw, did or asked for, such as a status's done list sent to the manager who watched it ship
+- A sender's introduction and credentials in a first note, unless the ask is a cover letter or a CV
+- Background, scene-setting, why the work is important, and a coined label (say the plain words for what it is)
+- Stock courtesy lines: offers to fit the reader's schedule, thanks for their time, "looking forward", a sign-off beyond the name. An ask keeps its who: "questions to me or Dana" keeps the name
+- A title or opener that repeats the draft's hype title ("Group By Is Here!"): open on the news
+
+Never a frame: a number, date, name, link, owner or ask the reader acts on, and the evidence a claim rests on ("3 accounts asked on calls" keeps "on calls", because it says how we know). A quote keeps its attribution: who said it with their role, where and when.
+
+How to cut:
+
+- Cut whole sentences before words. Under a 40% budget, trimming words from every sentence does not get there and leaves clipped fragments. Fewer points, each a plain sentence
+- The opener is the one the voice profile names for this kind of text. A why section (a spec, a ticket, a pitch) with none named starts with the outcome for the customer, then the evidence; never with the problem alone or who asked
+- The user's house format for this kind of text wins over the draft's form: a header case, a greeting, a bullet marker. Otherwise keep the input's form: prose stays prose, a list stays a list. Never turn sentences into bullets or bullets into a table to save words
+
+9. Run the check, naming every file the facts come from. For a draft, add `--draft`: the cut must reach the draft target. Add `--allow-drop "<exact text>"` for each name or number that went with a frame:
 
    ```bash
-   deslop.py check <file> --before draft.before.md --source <each source file>
+   deslop.py check <file> --before draft.before.md --source <each source file> --draft
    ```
 
    - On a LOST or ADDED fact, put the real fact back or take the invented one out
@@ -30,7 +60,9 @@ The tool is `${CLAUDE_PLUGIN_ROOT}/scripts/deslop.py` (Python 3.10+, standard li
    - Read each line under CHECK THESE BY HAND; fix it or tell the user it is right. These never block the receipt and need no `--allow-drop`
    - A pass means no checked fact was lost or invented, not that the text is true: the check reads words, not meaning
    - The cut floor is off unless the user's config sets `floor`. When it blocks a targeted edit the user asked for, rerun with `--floor 0` and tell the user; when they asked you to add content, pass `--grew "<their ask>"`. Never cut a sentence they did not ask you to cut to clear the floor
-7. Fix what it lists and run check again until it writes a receipt. Then hand over or send that exact text. Any edit voids the receipt.
+   - `--draft` fails a cut that keeps more than the draft target. Cut a whole sentence and run again, two more passes at most, then tell the user the count
+10. Fix what it lists and run check again until it writes a receipt. When the voice profile has a checks list, run it on the final text yourself and fix each miss first. Then hand over or send that exact text. Any edit voids the receipt.
+11. Show the final text, then one line at most: where it is saved, the frames you dropped with `--allow-drop`, or a question only the user can answer. No cut report, no word counts, no options, unless the user asks for them.
 
 Never game the check to get a receipt. A receipt means the text passed, not that you found a version the checks cannot see:
 
@@ -43,7 +75,7 @@ When the gate is on, a send or a clipboard copy of text with no receipt is denie
 
 ## Learn from a correction
 
-When the user corrects wording you wrote, log it before you go on:
+When the user corrects wording you wrote, log it before you go on. A check that failed and that you fixed in the same run (a fact put back, a frame named with `--allow-drop`) is the check working, not a correction: log nothing for it.
 
 ```bash
 deslop.py learn add --phrase "<the words they did not want>" --quote "<their words, verbatim>" --say "<what they want instead>"

@@ -13,6 +13,7 @@ A moved value is flagged for a human, never blocks; docs/fact-checks.md lists wh
   deslop.py receipt FILE                does this exact text have a receipt?
   deslop.py rules [--json]              every rule, its level and whether it fixes
   deslop.py voice                       print your voice profile (config voice_profile)
+  deslop.py voice measure FILE...       the numbers a voice profile starts from, over texts you sent
   deslop.py vale OUT_DIR [--style NAME] [--learned]  export the phrase rules as a Vale style
   deslop.py learn ...                   the learn loop (deslop.py learn --help)
   deslop.py hook post|pre|stop|session  Claude Code hook bodies (hook JSON on stdin)
@@ -313,8 +314,69 @@ def cmd_budget(argv):
     return 0
 
 
+PUNCT = [("em dash", "\u2014"), ("semicolon", ";"), ("exclamation", "!"), ("question", "?"), ("colon", ":"),
+         ("parenthesis", "("), ("spaced hyphen", " - ")]
+VOICE_OPENERS = 8
+VOICE_TOP = 25
+
+
+def measure(texts):
+    """Numbers for a voice profile, from texts the writer sent: lines of a report. Each text is one
+    sent message, email or section. Counts only; what to keep is the writer's call."""
+    import re  # noqa: PLC0415
+    from collections import Counter  # noqa: PLC0415
+    sents, per_text, openers, vocab = [], [], Counter(), Counter()
+    common = C.common_words()
+    for t in texts:
+        body = re.sub(r"(?s)```.*?```", " ", t)
+        body = re.sub(r"`[^`\n]*`|https?://\S+", " ", body)
+        per_text.append(L.words(body))
+        body = re.sub(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", "", body)
+        # A sentence ends at . ! or ? before a capital or a quote, and at a blank line or a line end.
+        for s in re.split(r"(?<=[.!?])[ \t]+(?=[\"'\u201c(]?[A-Z0-9])|\n", body):
+            n = L.words(s)
+            if not n:
+                continue
+            sents.append((s, n))
+            w = re.findall(r"[A-Za-z][A-Za-z'\u2019]*", s)
+            if w:
+                openers[w[0].lower()] += 1
+            vocab.update(x.lower() for x in re.findall(r"[A-Za-z][A-Za-z'\u2019-]{2,}", s)
+                         if x.lower() not in common)
+
+    def pct(xs, q):
+        xs = sorted(xs)
+        return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else 0
+
+    lens = [n for _, n in sents]
+    out = [f"Texts: {len(texts)}, sentences: {len(sents)}",
+           f"Words per text: median {pct(per_text, 0.5)}, longest {max(per_text, default=0)}",
+           f"Words per sentence: median {pct(lens, 0.5)}, 90th percentile {pct(lens, 0.9)}, "
+           f"longest {max(lens, default=0)}",
+           "Punctuation per 100 sentences: " + ", ".join(
+               f"{name} {round(100 * sum(s.count(ch) for s, _ in sents) / max(1, len(sents)))}" for name, ch in PUNCT),
+           "Sentence openers: " + ", ".join(f"{w} {c}" for w, c in openers.most_common(VOICE_OPENERS)),
+           "Most used words (frequent English words left out): " + ", ".join(
+               f"{w} {c}" for w, c in vocab.most_common(VOICE_TOP))]
+    return out
+
+
 def cmd_voice(argv):
-    """Print the voice profile the config names, for the /deslop skill to read before a rewrite."""
+    """Print the voice profile the config names, for the /deslop skill to read before a rewrite.
+    voice measure FILE... prints the numbers a profile starts from."""
+    if argv[:1] == ["measure"]:
+        files = argv[1:]
+        if not files:
+            print("usage: deslop.py voice measure FILE... (each file one text you sent; - for stdin)",
+                  file=sys.stderr)
+            return 2
+        try:
+            texts = [_read_arg(f) for f in files]
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"deslop voice: {e}", file=sys.stderr)
+            return 2
+        print("\n".join(measure(texts)))
+        return 0
     store, cfg = _store_cfg(argv)
     path = str(cfg.get("voice_profile") or "").strip()
     if not path:

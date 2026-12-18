@@ -13,7 +13,7 @@ for it, highlighting the importance of speed. Additionally, the export utilizes 
 `deslop.py score before.md` finds 13 problems and scores it 42 out of 100. Eight of the 13 lines, with the `; try: ...` suggestion cut from each:
 
 ```text
-before.md:1:1: error chatbot-opener: chatbot preamble: "Great question"
+before.md:1:1: error chatbot-opener: chatbot preamble: "Great question!" (fixable)
 before.md:1:17: error scene-opener: opens on the state of the world; start with the point
 before.md:1:125: warning negative-parallelism: 'not X, it's Y' frame: state the Y plainly, without the X it is set against: "is not just faster, it's"
 before.md:1:262: warning vague-subject: unnamed subject: "several customers"
@@ -22,7 +22,7 @@ before.md:1:294: warning puffery: significance or legacy puffery: "highlighting 
 before.md:1:377: warning em-dash: em dash used as a break; use a comma, colon or full stop: "&mdash;" (fixable)
 before.md:1:421: error chatbot-closer: chatbot sign-off: "I hope this helps" (fixable)
 ...
-before.md: 13 finding(s): 3 error(s), 10 warning(s), 5 fixable with fix
+before.md: 13 finding(s): 3 error(s), 10 warning(s), 6 fixable with fix
 before.md: score 42/100, FAIL (3 error-level finding(s))
 ```
 

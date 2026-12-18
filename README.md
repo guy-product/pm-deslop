@@ -11,6 +11,7 @@ What it does for you:
 - **Catches hallucinations.** Any number, name, date or link the rewrite dropped or made up stops it
 - **Learns what you'd never say.** Your corrections and edits become rules, tested against your own writing first
 - **Unlearns too.** Unused learned rules expire, and a rule you keep overriding retires or asks you first
+- **Cuts to your voice.** A draft is cut to 40% of its words by default, counted, not guessed, and rewritten from its facts in your voice profile, measured from text you sent
 - **Holds a message back.** With the send gate on, a send, a clipboard copy or the end of a turn waits until the text passes
 - **Runs where you write.** A Claude Code plugin with a `/deslop` skill, or a CLI on its own: one folder of Python with no dependencies
 
@@ -46,6 +47,6 @@ Or let Claude do it: open Claude Code and say "install pm-deslop from https://gi
 
 ## More
 
-[Install](docs/install.md) · [How it works](docs/how-it-works.md) · [Example](docs/example.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [The gate](docs/gate.md) · [Learning](docs/learning.md) · [Fact checks](docs/fact-checks.md) · [Trust](docs/privacy.md) · [Tests](plugins/pm-deslop/tests/README.md) · [Credits](docs/credits.md)
+[Install](docs/install.md) · [How it works](docs/how-it-works.md) · [Example](docs/example.md) · [Rules](docs/rules.md) · [Config](docs/config.md) · [The gate](docs/gate.md) · [Voice profile](docs/voice.md) · [Automatic de-slop](docs/auto.md) · [Learning](docs/learning.md) · [Fact checks](docs/fact-checks.md) · [Trust](docs/privacy.md) · [Tests](plugins/pm-deslop/tests/README.md) · [Changelog](CHANGELOG.md) · [Credits](docs/credits.md)
 
 MIT license, see [LICENSE](LICENSE). To add a rule or fix one, see [CONTRIBUTING.md](CONTRIBUTING.md).

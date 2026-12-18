@@ -6,7 +6,7 @@ The default rules are in [plugins/pm-deslop/rules/default.json](../plugins/pm-de
 | --- | --- | --- | --- |
 | `em-dash` | warning; with the strict preset, error from 2 in one text, and a pair around one aside in one sentence counts as 1 | yes, between two words: a comma, or a semicolon before a full clause; not between range words (`Q3`, `5%`, `Jan`), and not where it cannot tell | em dashes and spaced en dashes used as a break; a spaced en dash after a number is a range and is not flagged |
 | `chatbot-closer` | error when the sentence is only the sign-off, else warning | yes, deletes the sentence when it holds nothing else | "I hope this helps!", "Is there anything else I can help with?"; not "Hope this helps you ship by Friday" |
-| `chatbot-opener` | error | | "Great question!" opening a sentence, "As an AI,", "As an AI language model", "As a large language model", "Let's delve" |
+| `chatbot-opener` | error | yes, deletes a lone "Certainly!", "Great question!" or "Good question!" at a sentence start and keeps the sentence after it | "Great question!" or "Good question!" opening a sentence, "As an AI,", "As an AI language model", "As a large language model", "Let's delve" |
 | `offer-menu` | error | | a closing offer of more work: "Would you like me to draft the email?", "Want me to add a chart?", "If you want, I can add a chart."; not "Would you like me to book the room?" |
 | `refusal` | error | | "I'm sorry, but I can't help with that"; not "I'm sorry, but I can't refund an order older than 90 days" |
 | `cutoff-disclaimer` | error | | "As of my last update", "my knowledge cutoff", "Up to my last training update" |
@@ -15,7 +15,7 @@ The default rules are in [plugins/pm-deslop/rules/default.json](../plugins/pm-de
 | `placeholder` | error | | `[NEED SPECIFIC: ...]`, `[insert ...]`, `lorem ipsum` |
 | `scene-opener` | error | | a paragraph that opens on the state of the world: "In today's fast-paced world", "In today's rapidly evolving data landscape", "In the age of AI", not "In today's meeting" or "In today's market the price of copper rose" |
 | `sign-off` | warning | | "let me know if you", "feel free to reach out", "happy to help", "don't hesitate to contact" |
-| `stock-opener` | warning | | "I'd be happy to", "Let's dive in", "Certainly.", "Sure! Here's", "I hope this email finds you well", "We're thrilled to announce", "Haulio is thrilled to announce", "We can't wait to show you", "Thank you so much for reaching out" |
+| `stock-opener` | warning | yes, deletes a lone "Sure!", "Absolutely!" or "Of course!" at a sentence start | "I'd be happy to", "Let's dive in", "Certainly.", "Sure! Here's", "I hope this email finds you well", "We're thrilled to announce", "Haulio is thrilled to announce", "We can't wait to show you", "Thank you so much for reaching out" |
 | `filler` | warning | yes, where the swap is exact | "in order to", "due to the fact that", "utilize", "we leverage", "can leverage" |
 | `throat-clearing` | warning | yes, when the lead-in ends in "that" | "It is worth noting that", "It's important to remember", "It is crucial to note that" |
 | `signposting` | warning | yes, for three of them | "Additionally,", "Furthermore,", "Moreover,", "In other words,", "Simply put,", "That being said," at a sentence start |
@@ -56,6 +56,9 @@ The default rules are in [plugins/pm-deslop/rules/default.json](../plugins/pm-de
 | `arrows` | off (opt-in), warning | | "Login → Settings → Export", box-drawing characters |
 | `emoji-mid-line` | off (opt-in), warning | | an emoji inside a line of prose |
 | `bold-spans` | off (opt-in), warning | | two or more **bold** spans in one sentence |
+| `semicolon` | off (opt-in), warning | | a semicolon in prose; not "TL;DR" or an HTML entity such as `&amp;` |
+| `exclamation` | off (opt-in), warning | | "!" outside a greeting ("Hi Dana!") or a title line (a heading, or a line in bold); not a markdown image |
+| `exclamation-any` | off (opt-in), warning | | every "!" except a markdown image |
 | `spaced-hyphen` | warning | | " - " standing in for a dash |
 | `same-start` | warning | | three sentences in a row that open on one word |
 | `even-length` | warning | | five or more sentences of nearly one length |
@@ -89,6 +92,8 @@ The strict preset, [rules/presets/strict.json](../plugins/pm-deslop/rules/preset
 ```json
 {"rules": [{"name": "compound-bullet", "enabled": true}, {"name": "em-dash", "level": "error"}]}
 ```
+
+A house style that is no sign of AI text, such as no semicolons or no exclamation marks, is opt-in too, and not part of the strict preset: turn on `semicolon`, `exclamation` (greetings and titles allowed) or `exclamation-any` with one line each. Your [voice profile](voice.md) numbers say which ones fit.
 
 `deslop.py rules` lists the rules that run, then the ones that are off by default.
 

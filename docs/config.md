@@ -13,11 +13,14 @@
 | `names` | `[]` | Name sets: `{"canonical": "...", "aliases": ["..."], "case_sensitive": false, "note": "..."}` |
 | `known_names` | `[]` | Names the fact checks count even at the start of a sentence |
 | `floor` | `0` (off) | Percent of prose words a rewrite must cut. Set `15` for a house style where every pass must shorten the text; a targeted edit then needs `--floor 0` |
+| `draft_target` | `40` | The most a rewrite of a draft someone else wrote may keep, as a percent of its prose words. `budget` prints the word count it allows; `verify --draft` and `check --draft` fail a cut that keeps more |
+| `voice_profile` | empty | Path to your [voice profile](voice.md). `deslop.py voice` prints it; the `/deslop` skill reads it before a rewrite |
+| `auto` | `false` | [Automatic de-slop](auto.md): an ask for text to send gets a line telling Claude to run `/deslop` on it, and such a turn is held once when the pass did not run |
 | `accepted_paths` | `[]` | Files or folders of your own writing, for the learning loop |
 | `learn` | see below | `max_phrase_words` 4, `expire_days` 90, `retire_overrides` 3, `retire_rate` 0.5, `retire_min_hits` 10, `retire_min_days` 3, `window_days` 90, `major_levels` `["error"]` |
 | `require_facts` | `false` | `check` writes a receipt only when a fact check ran (`--before` or `--source`), and the gate accepts only such receipts |
 | `receipt_days` | `30` | Receipts older than this are removed when a new one is written, at most once a day |
-| `gate`, `lint_hook`, `send_tools`, `gate_paths`, `min_words`, `stop_blocks`, `extensions` | | Hook settings, below |
+| `gate`, `lint_hook`, `auto`, `send_tools`, `gate_paths`, `min_words`, `stop_blocks`, `extensions` | | Hook settings, below |
 
 In Claude Code, set the plugin options in `/config` or under `pluginConfigs["pm-deslop@pm-deslop"].options` in `settings.json`.
 
@@ -27,6 +30,7 @@ How plugin options and `config.json` combine: Claude Code hands options to the h
 | --- | --- | --- |
 | `lint_hook` | `false` | After each Write or Edit of a prose file, hand the findings on the changed lines to Claude. Never blocks |
 | `gate` | `false` | Turn on the send gate and the stop gate |
+| `auto` | `false` | Turn on [automatic de-slop](auto.md) |
 | `send_tools` | `(?i)^mcp__(?!(?:.*__)?(?:[a-z0-9]+[_-])?(?:get\|list\|read\|search\|fetch\|find\|query)[_-]).*(send\|post\|reply\|publish\|comment\|message\|forward\|canvas)` | MCP tool names the gate treats as a send (send, post, reply, publish, comment, message, forward, canvas); a tool whose name opens on a read verb (get, list, read, search, fetch, find, query), after its service's name or not, is left out |
 | `gate_paths` | empty | Prose files Claude writes here need a receipt before the turn ends. Empty, the stop gate holds no file; set `*/drafts/*` to hold every file under a `drafts/` folder |
 | `min_words` | `20` | Shorter outbound text is not gated |
