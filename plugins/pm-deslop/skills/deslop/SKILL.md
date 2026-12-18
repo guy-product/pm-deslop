@@ -14,11 +14,12 @@ First decide whose text it is. A draft someone else wrote (an AI draft, text you
 1. Pick the target: the file the user named, the file you just wrote, or pasted text (write it to a file first).
 2. Copy it to a before file, for example `draft.before.md`. The fact checks compare against it.
 3. Their voice. Run `deslop.py voice`. When it prints a profile, note its opener and closer for this kind of text, its sentence length, the words they use and never use, and its checks list, and read 3 to 5 of its example texts of the same kind (a chat post, an email, a status, a doc section), picked by kind, never by topic. Match register and sentence shape; never copy content or phrases from the examples. No profile: write plainly, and do not guess a voice.
-4. For a draft, get the budget: `deslop.py budget <file>`. It prints the input's words and the most the new text may hold. You cannot count your own words reliably, so the number comes from here. Write to it, not near it.
+4. For a draft, get the budget: `deslop.py budget <file> --kind <kind>`, the kind being `message`, `email`, `status`, `post` or `section` (or another the user's config `caps` names; the length the user asked for goes in `--cap N`). It prints the input's words and the most the new text may hold: the draft target or the kind's cap, whichever is lower. You cannot count your own words reliably, so the number comes from here. Write to it, not near it. Count the budget once, on the first full draft; never budget a rewrite of your own rewrite again (a target of a target drops facts). The budget caps frames and filler, never facts: when every frame is out and the text is still over it, keep the facts and cut repeated words first (a noun or name said twice, "please", a qualifier the reader assumes, a title that repeats the first line).
 5. For a draft, write fresh from the facts. Editing line by line keeps the draft's voice. Instead:
    - List every fact the reader needs, one line each: numbers, dates, names, links, owners, asks, risks
    - List the frames (below), with the names or numbers that go with each
-   - Put the draft away and write the text from the fact list alone, in the user's voice, within the budget: the point first, end on the ask or the next step, and stop
+   - Put the draft away and write the text from the fact list alone, in the user's voice, within the budget: the point first, end on the ask or the next step, and stop. A link, a docs line or contact details go before the ask, never under it
+   - `--allow-drop` takes only names and numbers on the frame list. A fact from the draft or the sources that the reader acts on is never added to it later to pass the check: put it back
    - Run `deslop.py budget` on the new text. Its "Input" count must be at most the budget; over it, cut a whole sentence and count again
 6. Run `deslop.py fix <file>`. It applies only swaps that cannot change meaning, and skips any fix that would drop a number or a name.
 7. Run `deslop.py <file>` and fix every finding by hand:
@@ -51,8 +52,11 @@ How to cut:
 9. Run the check, naming every file the facts come from. For a draft, add `--draft`: the cut must reach the draft target. Add `--allow-drop "<exact text>"` for each name or number that went with a frame:
 
    ```bash
-   deslop.py check <file> --before draft.before.md --source <each source file> --draft
+   deslop.py check <file> --before draft.before.md --source <each source file> --draft --kind <kind>
    ```
+
+   - `--kind` fails a text more than 10% over the kind's cap, whatever the floor: facts left is no reason to run long. Write it again from the fact list, one plain sentence per fact, then cut repeated words
+   - `WEEKDAY DOES NOT MATCH THE DATE`: keep the weekday and the date as the source has them and ask the user which is right, in the one line under the final text. It does not block the receipt
 
    - On a LOST or ADDED fact, put the real fact back or take the invented one out
    - When a fact was cut or changed on the user's word, rerun with the `--allow-drop` flags check printed for it, and tell the user

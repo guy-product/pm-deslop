@@ -14,6 +14,7 @@
 | `known_names` | `[]` | Names the fact checks count even at the start of a sentence |
 | `floor` | `0` (off) | Percent of prose words a rewrite must cut. Set `15` for a house style where every pass must shorten the text; a targeted edit then needs `--floor 0` |
 | `draft_target` | `40` | The most a rewrite of a draft someone else wrote may keep, as a percent of its prose words. `budget` prints the word count it allows; `verify --draft` and `check --draft` fail a cut that keeps more |
+| `caps` | `{"message": 80, "email": 80, "status": 80, "post": 90, "section": 90}` | The most words each kind of text may hold. `budget --kind K` prints the lower of the cap and the draft target; `verify --kind K` and `check --kind K` fail a text more than 10% over its cap, whatever the floor. Plain defaults: set yours from the longest texts you sent of each kind (`deslop.py voice measure`). Add a kind by name; `0` turns one off. `--cap N` sets one for a single run |
 | `voice_profile` | empty | Path to your [voice profile](voice.md). `deslop.py voice` prints it; the `/deslop` skill reads it before a rewrite |
 | `auto` | `false` | [Automatic de-slop](auto.md): an ask for text to send gets a line telling Claude to run `/deslop` on it, and such a turn is held once when the pass did not run |
 | `accepted_paths` | `[]` | Files or folders of your own writing, for the learning loop |

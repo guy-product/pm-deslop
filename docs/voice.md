@@ -23,9 +23,10 @@ Use text you sent to people, not notes to yourself and not chat with an assistan
    ```
 
    It prints words per text, words per sentence (median, 90th percentile, longest), punctuation per 100 sentences (em dash, semicolon, exclamation, question, colon, parenthesis, spaced hyphen), the words your sentences open on, and your most used words with the frequent English words left out.
-3. Write the profile from those numbers. Read your texts too, for what the numbers cannot see: how you open and close each kind, how you greet, how you ask, what you never say. Keep it to one screen.
-4. Add 3 to 5 short examples per kind, copied from your texts with names, customers and numbers swapped for made-up ones. The skill picks examples by kind, never by topic, and matches their shape, not their content.
-5. End with a checks list: the few things a rewrite must get right, each one a line you can check on the final text.
+3. Set your word caps from the same numbers: the longest text of each kind you sent goes in `caps` in `config.json` (`{"caps": {"email": 60, "post": 70}}`), and `budget --kind` and `verify --kind` hold a rewrite to it ([Config](config.md)).
+4. Write the profile from those numbers. Read your texts too, for what the numbers cannot see: how you open and close each kind, how you greet, how you ask, what you never say. Keep it to one screen.
+5. Add 3 to 5 short examples per kind, copied from your texts with names, customers and numbers swapped for made-up ones. The skill picks examples by kind, never by topic, and matches their shape, not their content.
+6. End with a checks list: the few things a rewrite must get right, each one a line you can check on the final text.
 
 Turn on the rules that match your numbers. If you use almost no semicolons or exclamation marks, the opt-in `semicolon` and `exclamation` rules flag them ([Opt-in rules](rules.md#opt-in-rules-and-the-strict-preset)). A word you never use can go in your own rules file as a term, or you can let the learning loop learn it from your corrections ([Learning](learning.md)).
 

@@ -50,6 +50,11 @@ DEFAULTS = {
     # prints the word count it allows; verify --draft and check --draft fail a cut that keeps
     # more (the floor becomes 100 minus this).
     "draft_target": 40,
+    # The most words each kind of text may hold, whatever the draft target: budget --kind
+    # prints the lower of the two, and verify --kind and check --kind fail a text more than
+    # 10% over its cap. Plain defaults; set your own from the lengths of texts you sent (deslop.py
+    # voice measure prints the longest). Add a kind by name; 0 turns one off.
+    "caps": {"message": 80, "email": 80, "status": 80, "post": 90, "section": 90},
     # Your voice profile: a markdown file you write from your own sent writing (docs/voice.md).
     # The /deslop skill reads it before a rewrite; deslop.py voice prints it. Empty: none.
     "voice_profile": "",
@@ -104,6 +109,20 @@ OPTION_ALIASES = {"max_sentence_words": "max_sentence", "max_bullet_words": "max
 
 COMMON_WORDS_FILE = pathlib.Path(__file__).resolve().parent.parent / "rules" / "common-words.txt"
 _COMMON = []
+
+
+def kind_cap(cfg, kind):
+    """The word cap config.json "caps" sets for a kind of text. Raises ValueError for a kind it
+    does not name or a cap that is not a whole number; 0 or less means no cap (None)."""
+    caps = cfg.get("caps") if isinstance(cfg.get("caps"), dict) else {}
+    key = str(kind).strip().lower()
+    if key not in caps:
+        raise ValueError(f"no cap for kind {kind!r}; config \"caps\" names: {', '.join(sorted(caps)) or 'none'}")
+    try:
+        n = int(caps[key])
+    except (TypeError, ValueError):
+        raise ValueError(f"config caps.{key}={caps[key]!r} is not a whole number") from None
+    return n if n > 0 else None
 
 
 def common_words() -> frozenset:
