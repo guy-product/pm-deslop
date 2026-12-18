@@ -44,7 +44,7 @@ Never a frame: a number, date, name, link, owner or ask the reader acts on, and 
 
 How to cut:
 
-- Cut whole sentences before words. Under a 40% budget, trimming words from every sentence does not get there and leaves clipped fragments. Fewer points, each a plain sentence
+- Cut whole sentences before words. Under a tight budget, trimming words from every sentence does not get there and leaves clipped fragments. Fewer points, each a plain sentence
 - The opener is the one the voice profile names for this kind of text. A why section (a spec, a ticket, a pitch) with none named starts with the outcome for the customer, then the evidence; never with the problem alone or who asked
 - The user's house format for this kind of text wins over the draft's form: a header case, a greeting, a bullet marker. Otherwise keep the input's form: prose stays prose, a list stays a list. Never turn sentences into bullets or bullets into a table to save words
 
