@@ -1,6 +1,6 @@
 # pm-deslop (plugin)
 
-The Claude Code plugin for pm-deslop: the `/deslop` skill, the `deslop.py` CLI and four hooks. Three (`post`, `pre`, `stop`) are opt-in; the fourth, `session`, speaks only when a major rule waits for your answer. To install it, see [docs/install.md](../../docs/install.md).
+The Claude Code plugin for pm-deslop: the `/deslop` skill, the `deslop.py` CLI and five hooks. Four (`post`, `pre`, `stop`, `prompt`) are opt-in; the fifth, `session`, speaks only when a major rule waits for your answer. To install it, see [docs/install.md](../../docs/install.md).
 
 The short guide is the [repo README](../../README.md). The [docs](../../docs/how-it-works.md) hold the full one: what it does, the pipeline, install, config, the gate and the learning loop.
 
@@ -12,6 +12,7 @@ The short guide is the [repo README](../../README.md). The [docs](../../docs/how
 | `scripts/deslop_names.py` | One thing, one name |
 | `scripts/deslop_gate.py` | check, receipts and the hook bodies |
 | `scripts/deslop_learn.py` | The learning loop |
+| `scripts/deslop_auto.py` | Automatic de-slop: the prompt hook and the stop hold ([docs/auto.md](../../docs/auto.md)) |
 | `scripts/deslop_vale.py` | The Vale export |
 | `scripts/deslop_config.py` | Defaults, config.json and plugin options |
 | `rules/default.json` | The default rules, with a reason and examples for each |
@@ -19,5 +20,5 @@ The short guide is the [repo README](../../README.md). The [docs](../../docs/how
 | `rules/common-words.txt` | Frequent English words: never a name at a sentence start, never a learned rule alone |
 | `hooks/` | `hooks.json` and `run.sh` |
 | `skills/deslop/SKILL.md` | The `/deslop` skill |
-| `examples/` | The README's before and after texts, a config and a rules file |
+| `examples/` | The README's before and after texts, a config, a rules file and a made-up voice profile |
 | `tests/` | The tests |

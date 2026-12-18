@@ -80,6 +80,25 @@ class Voice(T.TempDir, unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Opener: the news first.", r.stdout)
 
+    def test_measure_counts_sentences_punctuation_and_words(self):
+        a = self.write("a.md", "Exports now finish in 4 minutes. Nothing to change; ask Dana!\n")
+        b = self.write("b.md", "Hi Sam, can you approve the regions by Thursday? The cost is in the sheet.\n"
+                               "```\nnot; counted!\n```\n")
+        r = T.run(["voice", "measure", a, b], store=self.store)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Texts: 2, sentences: 4", r.stdout)
+        self.assertIn("semicolon 25, exclamation 25, question 25", r.stdout)
+        self.assertIn("exports 1", r.stdout)
+        self.assertEqual(T.run(["voice", "measure"], store=self.store).returncode, 2)
+
+    def test_the_example_profile_is_readable(self):
+        prof = T.PLUGIN / "examples" / "voice-profile.md"
+        self.store.mkdir(parents=True, exist_ok=True)
+        (self.store / "config.json").write_text(json.dumps({"voice_profile": str(prof)}), encoding="utf-8")
+        r = T.run(["voice"], store=self.store)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("## Checks", r.stdout)
+
     def test_missing_file_is_an_error(self):
         self.store.mkdir(parents=True, exist_ok=True)
         (self.store / "config.json").write_text(json.dumps({"voice_profile": str(self.tmp / "none.md")}),
