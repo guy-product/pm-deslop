@@ -45,6 +45,14 @@ DEFAULTS = {
     # verify: percent of prose words a rewrite must cut. 0 (off) by default, so a targeted edit
     # gets a receipt; set 15 or so for a house style where every pass must shorten the text.
     "floor": 0,
+    # The draft target: the most a rewrite of a draft someone else wrote (an AI draft, a
+    # template, text handed over to cut) may keep, as a percent of its prose words. budget
+    # prints the word count it allows; verify --draft and check --draft fail a cut that keeps
+    # more (the floor becomes 100 minus this).
+    "draft_target": 40,
+    # Your voice profile: a markdown file you write from your own sent writing (docs/voice.md).
+    # The /deslop skill reads it before a rewrite; deslop.py voice prints it. Empty: none.
+    "voice_profile": "",
 
     # The send gate (opt-in).
     "gate": False,
@@ -58,6 +66,11 @@ DEFAULTS = {
     "stop_blocks": 3,           # times the stop gate blocks in a row before it lets the turn end
     "require_facts": False,     # a receipt needs check --before or --source, not lint alone
     "receipt_days": 30,         # receipts older than this are removed when a new one is written
+
+    # Automatic de-slop (opt-in): at each prompt that asks for text to send (a post, email,
+    # doc, status), tell Claude to run /deslop on it before showing it, and at the end of a
+    # turn hold it once when such text skipped the pass. Off by default.
+    "auto": False,
 
     # The lint hook (opt-in).
     "lint_hook": False,
@@ -82,8 +95,9 @@ DEFAULTS = {
 }
 
 LIST_KEYS = {"disable", "rules_files", "presets", "known_names", "gate_paths", "extensions", "accepted_paths"}
-BOOL_KEYS = {"gate", "lint_hook", "require_facts"}
-INT_KEYS = {"pass_mark", "max_sentence", "max_bullet", "floor", "min_words", "stop_blocks", "receipt_days"}
+BOOL_KEYS = {"gate", "lint_hook", "require_facts", "auto"}
+INT_KEYS = {"pass_mark", "max_sentence", "max_bullet", "floor", "draft_target", "min_words", "stop_blocks",
+            "receipt_days"}
 # userConfig keys that differ from the config.json key.
 OPTION_ALIASES = {"max_sentence_words": "max_sentence", "max_bullet_words": "max_bullet"}
 

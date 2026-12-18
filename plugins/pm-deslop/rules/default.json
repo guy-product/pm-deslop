@@ -493,12 +493,14 @@
    "category": "chatbot",
    "level": "error",
    "message": "chatbot preamble",
-   "pattern": "(?:^|(?<=[.!?] ))[ \\t]*great question(?=[!.,])|\\b(?:as an ai(?=,| language model\\b| assistant\\b| model\\b)|as a language model\\b|let's delve\\b|certainly!)|\\bas a large language model\\b",
+   "pattern": "(?:^|(?<=[.!?] ))[ \\t]*(?:great|good) question(?:![ \\t]*|(?=[.,]))|\\b(?:as an ai(?=,| language model\\b| assistant\\b| model\\b)|as a language model\\b|let's delve\\b|certainly![ \\t]*)|\\bas a large language model\\b",
    "flags": "im",
+   "fixer": "drop-interjection",
    "suggest": "cut it and start with the answer",
-   "why": "Assistant openers are chat residue (Wikipedia, Signs of AI writing).",
+   "why": "Assistant openers are chat residue (Wikipedia, Signs of AI writing). fix deletes a lone \"Certainly!\", \"Great question!\" or \"Good question!\" at the start of a line or sentence and keeps the sentence after it.",
    "examples": {
     "bad": [
+    "Good question! The export runs nightly.",
      "Great question! The export runs nightly.",
      "As an AI, I cannot see your files.",
      "As a large language model, I cannot browse."
@@ -508,7 +510,11 @@
      "As an AI researcher, I spent ten years on ranking.",
      "That was a great question from the CFO, and we answered it with the Q3 numbers.",
      "A large language model wrote the first draft, and Dana cut it."
-    ]
+    ],
+  "fix": [
+   ["Certainly! The export runs nightly.", "The export runs nightly."],
+   ["It ships Friday. Great question! The export runs nightly.", "It ships Friday. The export runs nightly."]
+  ]
    }
   },
   {
@@ -544,10 +550,11 @@
    "category": "chatbot",
    "level": "warning",
    "message": "stock opener",
-   "pattern": "\\b(?:i'd be happy to|i would be happy to|absolutely!|of course!|let's dive in(?:to)?\\b|here's a breakdown|i hope this (?:email|message) finds you well|(?:i'm|i am|we're|we are|is|are) (?:thrilled|excited|delighted) to (?:announce|share|introduce)|(?:we )?can'?t wait to (?:show|share with) you|thank you so much for reaching out|in this article,? we will|without further ado|i (?:completely |totally |fully )?understand (?:your|the) frustration|i(?: have|'ve) gone ahead and (?:(?:issued|processed|refunded|credited|escalated|applied|reset|cancell?ed|reversed|waived|upgraded|extended)\\b|\\w+ your\\b))|(?:^|(?<=[.!?] ))certainly[.,]|\\bsure! here(?:'s| is| are)\\b|\\bhere's a template for\\b",
+   "pattern": "(?:^|(?<=[.!?] ))[ \\t]*sure!(?![ \\t]*here(?:'s| is| are)\\b)[ \\t]*|\\b(?:i'd be happy to|i would be happy to|absolutely![ \\t]*|of course![ \\t]*|let's dive in(?:to)?\\b|here's a breakdown|i hope this (?:email|message) finds you well|(?:i'm|i am|we're|we are|is|are) (?:thrilled|excited|delighted) to (?:announce|share|introduce)|(?:we )?can'?t wait to (?:show|share with) you|thank you so much for reaching out|in this article,? we will|without further ado|i (?:completely |totally |fully )?understand (?:your|the) frustration|i(?: have|'ve) gone ahead and (?:(?:issued|processed|refunded|credited|escalated|applied|reset|cancell?ed|reversed|waived|upgraded|extended)\\b|\\w+ your\\b))|(?:^|(?<=[.!?] ))certainly[.,]|\\bsure! here(?:'s| is| are)\\b|\\bhere's a template for\\b",
    "flags": "im",
+   "fixer": "drop-interjection",
    "suggest": "cut it and start with the answer",
-   "why": "Assistant openers (Wikipedia, Signs of AI writing). People write them too, so they are warnings.",
+   "why": "Assistant openers (Wikipedia, Signs of AI writing). People write them too, so they are warnings. fix deletes a lone \"Sure!\", \"Absolutely!\" or \"Of course!\" at the start of a line or sentence and keeps the sentence after it.",
    "examples": {
     "bad": [
      "Let's dive in: the export runs nightly.",
@@ -565,7 +572,11 @@
      "I have gone ahead and booked the small room for the planning meeting.",
      "The ops lead is thrilled with the result and asked for the export.",
      "Sure, the plan for the export is on the wiki."
-    ]
+    ],
+  "fix": [
+   ["Sure! The export runs nightly.", "The export runs nightly."],
+   ["Absolutely! It ships Friday.", "It ships Friday."]
+  ]
    }
   },
   {
@@ -1074,6 +1085,42 @@
    "suggest": "write the steps as words, or as a list",
    "why": "Arrow chains and box drawing in prose come from chat formatting (Pangram). People use them too, so strict only.",
    "examples": {"bad": ["Login \u2192 Settings \u2192 Export."], "good": ["Go to Login, then Settings, then Export."]}
+  },
+  {
+   "name": "semicolon",
+   "category": "punctuation",
+   "level": "warning",
+   "enabled": false,
+   "message": "semicolon in prose",
+   "pattern": "(?<!\\bTL)(?<!&[A-Za-z0-9]{2})(?<!&[A-Za-z0-9]{3})(?<!&[A-Za-z0-9]{4})(?<!&[A-Za-z0-9]{5})(?<!&[A-Za-z0-9]{6})(?<!&#[0-9]{2})(?<!&#[0-9]{3})(?<!&#[0-9]{4});",
+   "flags": "i",
+   "suggest": "two sentences, or a comma",
+   "why": "A house style: many writers never use a semicolon in a chat post or an email, and a model writes them often. Opt-in. TL;DR and HTML entities (&amp;) are not flagged; code is never read.",
+   "examples": {"bad": ["The export is late; we know it hurt."], "good": ["The export is late. We know it hurt.", "TL;DR: the export is late.", "Tom &amp; Dana signed off."]}
+  },
+  {
+   "name": "exclamation",
+   "category": "punctuation",
+   "level": "warning",
+   "enabled": false,
+   "message": "exclamation mark outside a greeting or a title",
+   "pattern": "^(?![ \\t]{0,3}#{1,6}[ \\t])(?![ \\t]*(?:[-*+][ \\t]+)?\\*\\*[^*\\n]+\\*\\*[ \\t!]*$)(?![ \\t]*(?:hey|hi|hello|dear|good (?:morning|afternoon|evening))\\b(?:[ \\t,]+[\\w'-]+){0,4}[ \\t]*[!.,]*[ \\t]*$)[^\\n]*?(?P<show>!(?![\\[=]))",
+   "flags": "im",
+   "suggest": "a full stop",
+   "why": "A house style: \"!\" only in a greeting (\"Hi Dana!\") or a title line (a heading, or a line in bold). Opt-in. A markdown image (![...]) and code are not read. To flag every \"!\", turn on exclamation-any instead.",
+   "examples": {"bad": ["The export is live! It runs nightly."], "good": ["Hi Dana!", "## Exports are live!", "**Exports are live!**", "The export is live. It runs nightly."]}
+  },
+  {
+   "name": "exclamation-any",
+   "category": "punctuation",
+   "level": "warning",
+   "enabled": false,
+   "message": "exclamation mark",
+   "pattern": "!(?![\\[=])",
+   "flags": "",
+   "suggest": "a full stop",
+   "why": "A house style with no exclamation marks at all. Opt-in; exclamation is the milder form, which allows greetings and titles.",
+   "examples": {"bad": ["Hi Dana! The export is live."], "good": ["Hi Dana. The export is live.", "See ![the chart](chart.png) for the trend."]}
   },
   {
    "name": "emoji-mid-line",

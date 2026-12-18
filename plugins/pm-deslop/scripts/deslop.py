@@ -5,21 +5,25 @@ A moved value is flagged for a human, never blocks; docs/fact-checks.md lists wh
   deslop.py [lint] FILE...              lint, print findings, exit 1 if any (no FILE or -: stdin)
   deslop.py fix FILE...                 apply the safe fixes in place, report what is left
   deslop.py score FILE [--pass-mark N]  0 to 100; exit 0 pass, 1 fail
+  deslop.py budget FILE [--target N]    the most words a rewrite of this draft may keep (the draft target)
   deslop.py verify BEFORE AFTER         checked facts survived the cut (and the prose shrank by the floor, if set)
   deslop.py facts REWRITE SOURCE...     each fact read in the rewrite is in a source
   deslop.py names FILE                  one thing called by two names (sets from your config)
   deslop.py check FILE                  every check; writes a receipt when all pass
   deslop.py receipt FILE                does this exact text have a receipt?
   deslop.py rules [--json]              every rule, its level and whether it fixes
+  deslop.py voice                       print your voice profile (config voice_profile)
   deslop.py vale OUT_DIR [--style NAME] [--learned]  export the phrase rules as a Vale style
   deslop.py learn ...                   the learn loop (deslop.py learn --help)
   deslop.py hook post|pre|stop|session  Claude Code hook bodies (hook JSON on stdin)
 
 Lint options: --json, --fix, --max-sentence N, --max-bullet N, --disable a,b, --lines 3,7-12,
   --format md|html, --no-learned, --no-record, --store DIR, --rules FILE, --score.
-Check options: --before FILE, --source FILE (repeatable), --floor N, --allow-drop TOKEN
+Check options: --before FILE, --source FILE (repeatable), --floor N, --draft, --allow-drop TOKEN
   (repeatable), --grew "why it grew", --pass-mark N.
-Verify options: --floor N (default 0, off; "floor" in config.json), --allow-drop TOKEN, --grew "why".
+Verify options: --floor N (default 0, off; "floor" in config.json), --draft (the floor is 100 minus
+  the draft target, 60 by default), --allow-drop TOKEN, --grew "why".
+Budget options: --target N (percent of the words to keep; default "draft_target" in config.json, 40).
 Facts options: --names A,B, --allow-drop TOKEN (a number or a negation word you changed on purpose).
 
 Exit: 0 clean or passed, 1 findings or failed, 2 usage or read error (verify: 2 did not shrink,
@@ -67,8 +71,8 @@ CODE_EXT = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", ".json
             ".yaml", ".yml", ".toml", ".sh", ".bash", ".ps1", ".css", ".scss", ".go", ".rs",
             ".java", ".c", ".h", ".cpp", ".rb", ".php", ".lock", ".xml", ".csv"}
 FIX_EXT = {".md", ".markdown", ".txt", ".rst", ""}
-SUBCOMMANDS = {"lint", "fix", "score", "verify", "facts", "names", "check", "receipt", "rules",
-               "vale", "learn", "hook"}
+SUBCOMMANDS = {"lint", "fix", "score", "budget", "verify", "facts", "names", "check", "receipt", "rules",
+               "voice", "vale", "learn", "hook"}
 
 
 def _read(path):
@@ -277,17 +281,68 @@ def _store_cfg(argv):
     return store, C.load(store)
 
 
+def _draft(argv):
+    """Pull --draft out of argv in place: True when it was there."""
+    hit = "--draft" in argv
+    while "--draft" in argv:
+        argv.remove("--draft")
+    return hit
+
+
+def _draft_floor(cfg):
+    """The floor for a draft someone else wrote: 100 minus the draft target."""
+    return 100.0 - float(cfg["draft_target"])
+
+
+def cmd_budget(argv):
+    import deslop_facts as F  # noqa: PLC0415
+    try:
+        store, cfg = _store_cfg(argv)
+        target = float(_opt(argv, "--target", default=cfg["draft_target"]))
+        if not 0 < target <= 100:
+            raise ValueError("--target must be over 0 and at most 100")
+        if len(argv) != 1:
+            raise ValueError("give one file, or - for stdin")
+        text = _read_arg(argv[0])
+    except (ValueError, OSError, UnicodeDecodeError) as e:
+        print(f"deslop budget: {e}\nusage: deslop.py budget FILE [--target N]", file=sys.stderr)
+        return 2
+    n, k = F.budget(text, target)
+    print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
+    print(f"Then: deslop.py verify <before> <after> --draft (fails a cut that keeps over {target:g}%).")
+    return 0
+
+
+def cmd_voice(argv):
+    """Print the voice profile the config names, for the /deslop skill to read before a rewrite."""
+    store, cfg = _store_cfg(argv)
+    path = str(cfg.get("voice_profile") or "").strip()
+    if not path:
+        print("No voice profile set. Build one from your own sent writing (docs/voice.md), then set "
+              '"voice_profile" in config.json to its path.')
+        return 1
+    p = pathlib.Path(os.path.expandvars(path)).expanduser()
+    try:
+        print(f"Voice profile: {p}\n")
+        print(p.read_text(encoding="utf-8-sig").rstrip())
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"deslop voice: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_verify(argv):
     import deslop_facts as F  # noqa: PLC0415
     try:
         store, cfg = _store_cfg(argv)
-        floor = float(_opt(argv, "--floor", default=cfg["floor"]))
+        draft = _draft(argv)
+        floor = float(_opt(argv, "--floor", default=_draft_floor(cfg) if draft else cfg["floor"]))
         allow = _opt(argv, "--allow-drop", many=True)
         grew = _opt(argv, "--grew", default="")
         before, after = argv
         b, f = _read_arg(before), _read_arg(after)
     except (ValueError, OSError) as e:
-        print(f"deslop verify: {e}\nusage: deslop.py verify BEFORE AFTER [--floor N] [--allow-drop T] "
+        print(f"deslop verify: {e}\nusage: deslop.py verify BEFORE AFTER [--floor N] [--draft] [--allow-drop T] "
               f"[--grew WHY]", file=sys.stderr)
         return 3
     ok, rc, lines = F.verify(b, f, floor, tuple(allow), grew.strip(), F.known_names(cfg["known_names"]))
@@ -345,9 +400,10 @@ def cmd_check(argv):
     import deslop_gate as G  # noqa: PLC0415
     try:
         store, cfg = _store_cfg(argv)
+        draft = _draft(argv)
         before = _opt(argv, "--before")
         sources = _opt(argv, "--source", many=True)
-        floor = _opt(argv, "--floor")
+        floor = _opt(argv, "--floor", default=_draft_floor(cfg) if draft else None)
         allow = _opt(argv, "--allow-drop", many=True)
         grew = _opt(argv, "--grew", default="")
         pm = _opt(argv, "--pass-mark")
@@ -357,7 +413,7 @@ def cmd_check(argv):
         b = _read_arg(before) if before else None
         srcs = [_read_arg(s) for s in sources]
     except (ValueError, OSError, UnicodeDecodeError) as e:
-        print(f"deslop check: {e}\nusage: deslop.py check FILE [--before B] [--source S]... [--floor N] "
+        print(f"deslop check: {e}\nusage: deslop.py check FILE [--before B] [--source S]... [--floor N] [--draft] "
               f"[--allow-drop T] [--grew WHY] [--pass-mark N]", file=sys.stderr)
         return 2
     _maintain(cfg)
@@ -482,8 +538,8 @@ def main(argv=None):
         print("\n".join(lines + opts + ["", "deslop.py --help lists every command and option."]))
         return 0
     return {"lint": cmd_lint, "fix": lambda r: cmd_lint(r, "fix"), "score": lambda r: cmd_lint(r, "score"),
-            "verify": cmd_verify, "facts": cmd_facts, "names": cmd_names, "check": cmd_check,
-            "receipt": cmd_receipt, "rules": cmd_rules, "vale": cmd_vale, "hook": cmd_hook}[cmd](rest)
+            "budget": cmd_budget, "verify": cmd_verify, "facts": cmd_facts, "names": cmd_names, "check": cmd_check,
+            "receipt": cmd_receipt, "rules": cmd_rules, "voice": cmd_voice, "vale": cmd_vale, "hook": cmd_hook}[cmd](rest)
 
 
 if __name__ == "__main__":
