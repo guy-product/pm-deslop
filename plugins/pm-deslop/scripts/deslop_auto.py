@@ -40,7 +40,8 @@ RAN = re.compile(r"deslop(?:_\w+)?\.py")
 
 SEND_LINE = (f"{LABEL} This ask makes text that leaves the chat. Write it to a file, then run the deslop "
              "skill on it before you show it: in the user's voice (`deslop.py voice` prints their profile "
-             "when one is set), at most the draft target of the first draft's words (`deslop.py budget`). "
+             "when one is set), at most the draft target of the first draft's words or the cap for its kind, whichever is lower "
+             "(`deslop.py budget --kind message|email|status|post|section`). "
              "Keep every fact the reader needs and cut what they already know. Reply with the final text "
              "and at most one line after it (where it is saved, or a question only the user can answer); "
              "no cut report, no check results.")

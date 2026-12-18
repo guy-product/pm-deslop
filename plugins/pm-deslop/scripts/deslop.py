@@ -5,7 +5,7 @@ A moved value is flagged for a human, never blocks; docs/fact-checks.md lists wh
   deslop.py [lint] FILE...              lint, print findings, exit 1 if any (no FILE or -: stdin)
   deslop.py fix FILE...                 apply the safe fixes in place, report what is left
   deslop.py score FILE [--pass-mark N]  0 to 100; exit 0 pass, 1 fail
-  deslop.py budget FILE [--target N]    the most words a rewrite of this draft may keep (the draft target)
+  deslop.py budget FILE [--target N] [--kind K]  the most words a rewrite of this draft may keep
   deslop.py verify BEFORE AFTER         checked facts survived the cut (and the prose shrank by the floor, if set)
   deslop.py facts REWRITE SOURCE...     each fact read in the rewrite is in a source
   deslop.py names FILE                  one thing called by two names (sets from your config)
@@ -21,10 +21,13 @@ A moved value is flagged for a human, never blocks; docs/fact-checks.md lists wh
 Lint options: --json, --fix, --max-sentence N, --max-bullet N, --disable a,b, --lines 3,7-12,
   --format md|html, --no-learned, --no-record, --store DIR, --rules FILE, --score.
 Check options: --before FILE, --source FILE (repeatable), --floor N, --draft, --allow-drop TOKEN
-  (repeatable), --grew "why it grew", --pass-mark N.
+  (repeatable), --grew "why it grew", --pass-mark N, --kind K or --cap N.
 Verify options: --floor N (default 0, off; "floor" in config.json), --draft (the floor is 100 minus
-  the draft target, 60 by default), --allow-drop TOKEN, --grew "why".
-Budget options: --target N (percent of the words to keep; default "draft_target" in config.json, 40).
+  the draft target, 60 by default), --allow-drop TOKEN, --grew "why", --kind K or --cap N (fails a
+  text more than 10% over the cap, whatever the floor).
+Budget options: --target N (percent of the words to keep; default "draft_target" in config.json, 40),
+  --kind K (a kind named in config.json "caps": message, email, status, post, section) or --cap N:
+  the budget is the lower of the cap and the draft target.
 Facts options: --names A,B, --allow-drop TOKEN (a number or a negation word you changed on purpose).
 
 Exit: 0 clean or passed, 1 findings or failed, 2 usage or read error (verify: 2 did not shrink,
@@ -295,6 +298,22 @@ def _draft_floor(cfg):
     return 100.0 - float(cfg["draft_target"])
 
 
+def _cap(argv, cfg):
+    """Pull --kind K or --cap N out of argv in place: the word cap, or None."""
+    kind, cap = _opt(argv, "--kind"), _opt(argv, "--cap")
+    if kind is not None and cap is not None:
+        raise ValueError("give --kind or --cap, not both")
+    if cap is not None:
+        try:
+            n = int(cap)
+        except ValueError:
+            raise ValueError("--cap needs a whole number of words") from None
+        if n <= 0:
+            raise ValueError("--cap must be over 0")
+        return n
+    return C.kind_cap(cfg, kind) if kind is not None else None
+
+
 def cmd_budget(argv):
     import deslop_facts as F  # noqa: PLC0415
     try:
@@ -302,14 +321,19 @@ def cmd_budget(argv):
         target = float(_opt(argv, "--target", default=cfg["draft_target"]))
         if not 0 < target <= 100:
             raise ValueError("--target must be over 0 and at most 100")
+        cap = _cap(argv, cfg)
         if len(argv) != 1:
             raise ValueError("give one file, or - for stdin")
         text = _read_arg(argv[0])
     except (ValueError, OSError, UnicodeDecodeError) as e:
-        print(f"deslop budget: {e}\nusage: deslop.py budget FILE [--target N]", file=sys.stderr)
+        print(f"deslop budget: {e}\nusage: deslop.py budget FILE [--target N] [--kind K | --cap N]", file=sys.stderr)
         return 2
     n, k = F.budget(text, target)
-    print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
+    if cap and cap < k:
+        print(f"Input: {n} words. Write at most {cap} words (the cap for this kind; {target:g}% of {n} is {k}); "
+              f"cut at least {n - cap}.")
+    else:
+        print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
     print(f"Then: deslop.py verify <before> <after> --draft (fails a cut that keeps over {target:g}%).")
     return 0
 
@@ -401,13 +425,18 @@ def cmd_verify(argv):
         floor = float(_opt(argv, "--floor", default=_draft_floor(cfg) if draft else cfg["floor"]))
         allow = _opt(argv, "--allow-drop", many=True)
         grew = _opt(argv, "--grew", default="")
+        cap = _cap(argv, cfg)
         before, after = argv
         b, f = _read_arg(before), _read_arg(after)
     except (ValueError, OSError) as e:
         print(f"deslop verify: {e}\nusage: deslop.py verify BEFORE AFTER [--floor N] [--draft] [--allow-drop T] "
-              f"[--grew WHY]", file=sys.stderr)
+              f"[--grew WHY] [--kind K | --cap N]", file=sys.stderr)
         return 3
     ok, rc, lines = F.verify(b, f, floor, tuple(allow), grew.strip(), F.known_names(cfg["known_names"]))
+    n = F.over_cap(f, cap)
+    if rc == 0 and n:
+        rc = 2
+        lines.append(F.cap_report(n, cap))
     print("\n".join(lines))
     return rc
 
@@ -429,7 +458,8 @@ def cmd_facts(argv):
     srcs = F.Sources(texts)
     moved = []
     new = F.added(text, srcs, names, tuple(allow), moved)
-    print("\n".join(F.added_report(new, argv[0], len(texts), srcs, moved)))
+    print("\n".join(F.added_report(new, argv[0], len(texts), srcs, moved)
+                    + F.weekday_report(F.weekday_problems(text))))
     return 1 if new else 0
 
 
@@ -469,6 +499,7 @@ def cmd_check(argv):
         allow = _opt(argv, "--allow-drop", many=True)
         grew = _opt(argv, "--grew", default="")
         pm = _opt(argv, "--pass-mark")
+        cap = _cap(argv, cfg)
         if len(argv) != 1:
             raise ValueError("give one file, or - for stdin")
         text = _read_arg(argv[0])
@@ -476,14 +507,14 @@ def cmd_check(argv):
         srcs = [_read_arg(s) for s in sources]
     except (ValueError, OSError, UnicodeDecodeError) as e:
         print(f"deslop check: {e}\nusage: deslop.py check FILE [--before B] [--source S]... [--floor N] [--draft] "
-              f"[--allow-drop T] [--grew WHY] [--pass-mark N]", file=sys.stderr)
+              f"[--allow-drop T] [--grew WHY] [--pass-mark N] [--kind K | --cap N]", file=sys.stderr)
         return 2
     _maintain(cfg)
     _notice(cfg)
     ok, lines, _rp = G.run_check(text, cfg, label=argv[0] if argv[0] != "-" else "<stdin>", before=b,
                                  sources=srcs, floor=float(floor) if floor is not None else None,
                                  allow_drop=allow, grew=grew.strip(),
-                                 pass_mark=int(pm) if pm is not None else None, store=store)
+                                 pass_mark=int(pm) if pm is not None else None, store=store, cap=cap)
     print("\n".join(lines))
     return 0 if ok else 1
 

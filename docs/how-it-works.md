@@ -35,8 +35,8 @@ What is never checked or changed: fenced code, YAML front matter, inline code, l
 | `deslop.py [lint] FILE...` | Findings, one per line. No file or `-` reads stdin | 0 clean, 1 findings |
 | `deslop.py fix FILE...` | Apply the safe fixes in place (stdin to stdout), report the rest | 0 clean, 1 findings |
 | `deslop.py score FILE [--pass-mark N]` | Findings plus the 0 to 100 score | 0 pass, 1 fail |
-| `deslop.py budget FILE [--target N]` | The most words a rewrite of this draft may keep: the draft target, 40% by default | 0 |
-| `deslop.py verify BEFORE AFTER` | Checked facts survived, and the prose shrank by the floor when one is set; moved values listed to check by hand | 0 pass, 1 fact lost or changed, 2 cut under the floor |
+| `deslop.py budget FILE [--target N] [--kind K]` | The most words a rewrite of this draft may keep: the draft target, 40% by default, or the kind's cap (config `caps`) when that is lower | 0 |
+| `deslop.py verify BEFORE AFTER [--kind K]` | Checked facts survived, and the prose shrank by the floor when one is set; moved values listed to check by hand; a weekday that does not match its date noted | 0 pass, 1 fact lost or changed, 2 cut under the floor or over the kind's cap by more than 10% |
 | `deslop.py facts REWRITE SOURCE... [--names A,B] [--allow-drop TOKEN]` | Facts in the rewrite that no source holds; moved values listed to check by hand | 0 clean, 1 new facts |
 | `deslop.py names FILE` | One thing called by two names | 0 clean, 1 mixed |
 | `deslop.py check FILE` | Every check; a receipt when all pass | 0 receipt, 1 no receipt |

@@ -425,8 +425,9 @@ def placeholders(text):
 # --------------------------------------------------------------------------- check
 
 def run_check(text, cfg, label="<text>", before=None, sources=(), floor=None, allow_drop=(), grew="",
-              pass_mark=None, store=None, write=True, today=None):
-    """Every check on one text. Returns (passed, report lines, receipt path or None)."""
+              pass_mark=None, store=None, write=True, today=None, cap=None):
+    """Every check on one text. Returns (passed, report lines, receipt path or None). cap: the word
+    cap for this kind of text; more than 10% over it fails, whatever the floor."""
     import deslop_facts as F  # noqa: PLC0415
     import deslop_lint as L  # noqa: PLC0415
     store = store or cfg.get("_store")
@@ -471,6 +472,13 @@ def run_check(text, cfg, label="<text>", before=None, sources=(), floor=None, al
         # A moved value is a warning for a human: it never blocks the receipt.
         out += ["facts: " + x for x in F.added_report(new, label, len(texts), srcs, moved)]
         ok = ok and not new
+    if before is None:
+        # verify adds this note itself; without it, the weekday check runs here. It never blocks.
+        out += ["facts: " + x for x in F.weekday_report(F.weekday_problems(text))]
+    n = F.over_cap(text, cap)
+    if n:
+        ok = False
+        out.append("length: " + F.cap_report(n, cap))
     rp = None
     if ok and write:
         checks = ["lint"] + (["verify"] if before is not None else []) + \

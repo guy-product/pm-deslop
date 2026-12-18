@@ -1,5 +1,6 @@
-"""The draft target (budget, verify --draft, check --draft), the voice profile command, hype titles
-in the fact check, the interjection fix and the opt-in punctuation rules.
+"""The draft target (budget, verify --draft, check --draft), word caps per kind of text, the voice
+profile command, hype titles in the fact check, the weekday check, the interjection fix and the opt-in
+punctuation rules.
 Run: python -I tests/test_draft.py"""
 from __future__ import annotations
 
@@ -125,12 +126,117 @@ class HypeTitle(unittest.TestCase):
         ok, rc, lines = F.verify(before, "Exports run nightly.\n")
         self.assertEqual(rc, 1, lines)
 
+    def test_a_name_made_of_ordinary_words_in_a_hype_title_still_counts(self):
+        # "Rose" and "Park" are on the frequent-word list, but this text never writes them in lower
+        # case, so in a title they are a name.
+        ok, rc, lines = F.verify("Welcome Rose Park Today!\n\n" + self.BODY, self.BODY)
+        self.assertEqual(rc, 1, lines)
+        self.assertTrue(any("Rose" in x for x in lines), lines)
+
+    def test_an_inflected_body_word_in_a_hype_title_is_ordinary(self):
+        self.assertTrue(F._title_ordinary("Reports", {"report"}))
+        self.assertTrue(F._title_ordinary("Finally", set()))
+        self.assertFalse(F._title_ordinary("Rose", {"team"}))
+
     def test_a_sentence_or_a_bullet_is_no_title(self):
         self.assertFalse(F._hype_title("We Shipped It, Finally!"))
         self.assertFalse(F._hype_title("- Group By Is Here!"))
         self.assertFalse(F._hype_title("Group By Is Here"))
         self.assertFalse(F._hype_title("Group by is here!"))
         self.assertTrue(F._hype_title("Group By Is Here!"))
+
+
+class KindCaps(T.TempDir, unittest.TestCase):
+    """config.json "caps": a word cap per kind of text. budget --kind prints the lower of the cap and
+    the draft target; verify --kind and check --kind fail a text more than 10% over its cap."""
+    LONG = " ".join(f"w{i}" for i in range(200)) + " Northwind needs 1,200 seats.\n"
+
+    def test_defaults_are_plain_and_set_in_config(self):
+        cfg = C.load(str(self.store))
+        self.assertEqual(cfg["caps"], {"message": 80, "email": 80, "status": 80, "post": 90, "section": 90})
+        self.assertEqual(C.kind_cap(cfg, "Email"), 80)
+        with self.assertRaises(ValueError):
+            C.kind_cap(cfg, "tweet")
+        self.store.mkdir(parents=True, exist_ok=True)
+        (self.store / "config.json").write_text(json.dumps({"caps": {"email": 55, "tweet": 30, "post": 0}}),
+                                                encoding="utf-8")
+        cfg = C.load(str(self.store))
+        self.assertEqual((C.kind_cap(cfg, "email"), C.kind_cap(cfg, "tweet"), C.kind_cap(cfg, "status")), (55, 30, 80))
+        self.assertIsNone(C.kind_cap(cfg, "post"))
+
+    def test_budget_takes_the_lower_of_cap_and_target(self):
+        p = self.write("long.md", self.LONG)
+        n, k = F.budget(self.LONG, 40)
+        r = T.run(["budget", p, "--kind", "email"], store=self.store)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Write at most 80 words (the cap for this kind", r.stdout)
+        r = T.run(["budget", p, "--cap", "500"], store=self.store)
+        self.assertIn(f"Write at most {k} words", r.stdout)
+        self.assertEqual(T.run(["budget", p, "--kind", "tweet"], store=self.store).returncode, 2)
+        self.assertEqual(T.run(["budget", p, "--kind", "email", "--cap", "9"], store=self.store).returncode, 2)
+
+    def test_verify_fails_more_than_10_percent_over_the_cap_whatever_the_floor(self):
+        b = self.write("before.md", self.LONG)
+        a = self.write("after.md", " ".join(["word"] * 20) + " Northwind needs 1,200 seats.\n")
+        r = T.run(["verify", b, a, "--floor", "0", "--cap", "20"], store=self.store)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("the cap for this kind of text is 20", r.stdout)
+        self.assertEqual(T.run(["verify", b, a, "--floor", "0", "--cap", "22"], store=self.store).returncode, 0)
+        self.assertEqual(T.run(["verify", b, a, "--floor", "0"], store=self.store).returncode, 0)
+
+    def test_verify_cap_never_hides_a_lost_fact(self):
+        b = self.write("before.md", self.LONG)
+        a = self.write("after.md", " ".join(["word"] * 40) + "\n")
+        self.assertEqual(T.run(["verify", b, a, "--cap", "20"], store=self.store).returncode, 1)
+
+    def test_check_kind_blocks_the_receipt(self):
+        p = self.write("post.md", "The usage report groups by team from December 21, in all 40 workspaces. " * 12)
+        r = T.run(["check", p, "--kind", "post"], store=self.store)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("length: REJECTED", r.stdout)
+        self.assertIn("NO RECEIPT", r.stdout)
+
+
+class Weekdays(T.TempDir, unittest.TestCase):
+    """A weekday named with a date must be that date's weekday. A note, never a failure."""
+    TODAY = __import__("datetime").date(2026, 12, 18)
+
+    def probs(self, text):
+        return [(p[1], p[2], p[3]) for p in F.weekday_problems(text, self.TODAY)]
+
+    def test_a_wrong_weekday_is_flagged(self):
+        self.assertEqual(self.probs("- Launches Tuesday the 6th (January)"),
+                         [("Tuesday the 6th", "Tuesday", "Wednesday")])
+        self.assertEqual(self.probs("Dev starts Monday the 29th"), [("Monday the 29th", "Monday", "Tuesday")])
+        self.assertEqual(len(self.probs("Tuesday, January 6, 2027 and Tue 2027-01-06")), 2)
+        self.assertEqual(self.probs("Thu 24 Dec"), [])
+        self.assertEqual(self.probs("Wed 24 Dec"), [("Wed 24 Dec", "Wednesday", "Thursday")])
+
+    def test_a_right_weekday_or_no_date_passes(self):
+        for ok in ("Launches Wednesday the 6th", "Monday, December 21, 2026", "Sunday the 20th",
+                   "handed over in Tuesday's review", "Friday 9:30 standup", "Fri 25 Dec",
+                   "Launches Wednesday the 6th. The feed, muted since March, is back."):
+            with self.subTest(text=ok):
+                self.assertEqual(self.probs(ok), [])
+
+    def test_verify_notes_it_above_the_verdict_and_passes(self):
+        before = "The alert digest launches Tuesday the 6th (January) for every workspace we have today, all of them."
+        after = "The alert digest launches Tuesday the 6th (January)."
+        ok, rc, lines = F.verify(before, after, 10, today=self.TODAY)
+        self.assertTrue(ok, lines)
+        self.assertTrue(any("is a Wednesday, not a Tuesday" in x for x in lines), lines)
+        self.assertTrue(lines[-1].startswith("PASSED"), lines)
+
+    def test_facts_and_check_note_it_without_failing(self):
+        src = self.write("src.md", "Launch: Monday, December 29, 2026.\n")
+        out = self.write("out.md", "We launch Monday, December 29, 2026.\n")
+        r = T.run(["facts", out, src], store=self.store)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("WEEKDAY DOES NOT MATCH THE DATE", r.stdout)
+        self.assertIn("is a Tuesday, not a Monday", r.stdout)
+        r = T.run(["check", out, "--source", src], store=self.store)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("facts: WEEKDAY DOES NOT MATCH THE DATE", r.stdout)
 
 
 class Interjection(unittest.TestCase):

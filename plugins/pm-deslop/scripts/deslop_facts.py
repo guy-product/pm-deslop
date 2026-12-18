@@ -387,6 +387,26 @@ def title_lines(text):
     return out | header_rows(text)
 
 
+# Ordinary words a hype title capitalises ("Group By Is Here!", "Welcome ... Today!").
+TITLE_WORDS = frozenset({"is", "are", "here", "now", "new", "live", "today", "big", "news", "welcome", "meet",
+                         "say", "hello", "launch", "launches", "launched", "launching", "coming", "soon", "back",
+                         "update", "updates", "exciting", "introducing", "announcing", "ready", "available",
+                         "finally", "first"})
+
+
+def _title_ordinary(word, lowers):
+    """A word in a hype title that is ordinary in this text: written in lower case here (an -s, -es,
+    -ed or -ing form of such a word too: "Reports" next to "report"), a small word, or a stock title
+    word. A name the text writes only in the title fails this, whatever the word list says."""
+    w = strip_poss(word).lower()
+    if w in lowers or w in LEAD or w in NOT_UNIT or w in _TITLE_SMALL or w in TITLE_WORDS:
+        return True
+    for suf in ("es", "s", "ed", "ing"):
+        if w.endswith(suf) and len(w) > len(suf) + 2 and w[:-len(suf)] in lowers:
+            return True
+    return False
+
+
 def _hype_title(line):
     """A line that is a shouted title: 3 words or more, every one capitalised, ending on "!"
     (bold or not). Not a bullet, and no other stop or comma inside it."""
@@ -438,6 +458,95 @@ def _weekday(word):
 
 def known_names(extra=()):
     return {n.strip().lower() for n in extra if str(n).strip()}
+
+
+# --------------------------------------------------------------------------- weekdays: a weekday matches its date
+# "Tuesday the 6th" when the 6th is a Wednesday. A note, never a failure: the fact check passes a
+# wrong weekday copied from the source, and the reader still gets a wrong date. Which side is right
+# is the writer's call, so the text keeps both as the source has them and the writer is asked.
+
+_WDAY = r"(Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\.?"
+# Monday the 29th / Monday 29 Dec / Monday, December 29, 2026 / Monday 2026-12-29
+WD_DAY = re.compile(rf"\b{_WDAY},?[ \t]+(?:the[ \t]+)?(\d{{1,2}}){_ORD}\b(?:(?:[ \t]+of)?[ \t]+({_MON}))?"
+                    rf"(?:,?[ \t]+(\d{{4}}))?(?![\d:/.-]\d)")
+WD_MON = re.compile(rf"\b{_WDAY},?[ \t]+({_MON})[ \t]+(\d{{1,2}}){_ORD}\b(?:,?[ \t]+(\d{{4}}))?")
+WD_ISO = re.compile(rf"\b{_WDAY},?[ \t]+(\d{{4}})-(\d{{1,2}})-(\d{{1,2}})\b")
+MON_WORD = re.compile(rf"\b({_MON_NAME})(?![a-z])")
+WEEKDAY_HEAD = "WEEKDAY DOES NOT MATCH THE DATE"
+
+
+def _upcoming(month, day, today, year=None):
+    """The date a month and day mean: in the year given, else the first from 14 days before today on."""
+    import datetime as _dt  # noqa: PLC0415
+    if year:
+        try:
+            return _dt.date(year, month, day)
+        except ValueError:
+            return None
+    for y in range(today.year - 1, today.year + 3):
+        try:
+            d = _dt.date(y, month, day)
+        except ValueError:
+            continue
+        if d >= today - _dt.timedelta(days=14):
+            return d
+    return None
+
+
+def weekday_problems(text, today=None):
+    """[(line_no, raw, said weekday, real weekday, date)] for each weekday named with a date that is
+    not that date's weekday. A phrase with no month tries every month named on its line ("Tuesday the
+    6th (January)") and the next two months that have that day; a flag needs all of them to miss, so
+    "Wednesday the 6th ... muted since March" is not read as March 6. A missing year is the first
+    from 14 days before today on."""
+    import datetime as _dt  # noqa: PLC0415
+    today = today or _dt.date.today()
+    out = []
+    for no, line in enumerate(text.splitlines(), 1):
+        hits, seen = [], []
+        for m in WD_ISO.finditer(line):
+            hits.append((m.start(), m.end(), m.group(0), m.group(1), int(m.group(3)), int(m.group(4)),
+                         int(m.group(2))))
+        for m in WD_MON.finditer(line):
+            hits.append((m.start(), m.end(), m.group(0), m.group(1), MONTHS[m.group(2).rstrip(".").lower()],
+                         int(m.group(3)), _year(m.group(4))))
+        for m in WD_DAY.finditer(line):
+            mo = MONTHS[m.group(3).rstrip(".").lower()] if m.group(3) else None
+            hits.append((m.start(), m.end(), m.group(0), m.group(1), mo, int(m.group(2)), _year(m.group(4))))
+        for (a, b, raw, wd, mo, day, year) in sorted(hits, key=lambda h: (h[0], -(h[1] - h[0]))):
+            if any(a < e and b > s for s, e in seen) or not 1 <= day <= 31 or (mo and not 1 <= mo <= 12):
+                continue
+            seen.append((a, b))
+            said = _weekday(wd)
+            if mo:
+                cands = [_upcoming(mo, day, today, year)]
+            else:
+                ms = [MONTHS[x.group(1).lower()] for x in MON_WORD.finditer(line)
+                      if x.group(1).lower() not in ("may", "mar")]
+                cands = [_upcoming(x, day, today, year) for x in ms]
+                d, n = today - _dt.timedelta(days=14), 0
+                while n < 2 and d < today + _dt.timedelta(days=400):
+                    if d.day == day:
+                        cands.append(d)
+                        n += 1
+                    d += _dt.timedelta(days=1)
+            cands = [c for c in cands if c]
+            if cands and all(c.weekday() != said for c in cands):
+                c = cands[0]
+                out.append((no, raw.strip(), WEEKDAYS[said][0], WEEKDAYS[c.weekday()][0], c))
+    return out
+
+
+def weekday_report(probs):
+    """Report lines for weekday_problems: a note under the result, never a failure."""
+    if not probs:
+        return []
+    out = [f"{WEEKDAY_HEAD} ({len(probs)}):"]
+    for (no, raw, said, real, d) in probs:
+        out.append(f"  line {no}  \"{raw}\": {d.strftime('%B')} {d.day}, {d.year} is a {real}, not a {said}")
+    out.append("Keep the weekday and the date as the source has them; do not pick one. Ask the user in one "
+               "line under the final text which is right. This note does not block.")
+    return out
 
 
 # --------------------------------------------------------------------------- verify: facts may not leave
@@ -492,6 +601,18 @@ def prose_words(t):
     return words(QUOTED.sub(" ", BLOCKQUOTE.sub(" ", t)))
 
 
+def over_cap(text, cap):
+    """The words of text when they run more than 10% past cap, else None. Counted as budget counts."""
+    n = prose_words(text) or words(text)
+    return n if cap and n > cap * 1.1 else None
+
+
+def cap_report(n, cap):
+    return (f"REJECTED: {n} words, the cap for this kind of text is {cap} (10% over is the most). Facts left "
+            "is no reason to run long: write it again from the fact list, one plain sentence per fact, then "
+            "cut repeated words.")
+
+
 def budget(text, target):
     """(input prose words, the most a rewrite may keep at target percent). Counted on prose, as
     verify measures the cut, so a rewrite that meets the budget clears verify --draft. A model
@@ -528,8 +649,10 @@ def name_set(text, known=frozenset(), cut=frozenset()):
     base = 0
     for i, line in enumerate(lines):
         if i in titles:
-            # A hype title capitalises ordinary words ("By Is Here"); a word in it that is no
-            # ordinary word (plain_word: "Maren", not "Faster") is still read as a name.
+            # A hype title capitalises ordinary words ("By Is Here"); a word in it is still read
+            # as a name unless it is ordinary twice over: plain_word ("Maren" is not), and
+            # _title_ordinary, written in lower case in this text or a stock title word ("Welcome
+            # Rose Park Today!" keeps "Rose" and "Park", which the word list alone calls ordinary).
             hype = _hype_title(line)
             for m in ACRONYM.finditer(line):
                 if base + m.start() not in cut and m.group(0) not in NOT_NAME and m.group(0).lower() not in CUR_WORD:
@@ -538,7 +661,7 @@ def name_set(text, known=frozenset(), cut=frozenset()):
                 w = strip_poss(m.group(0))
                 if base + m.start() in cut or w in NOT_NAME:
                     continue
-                if w.lower() in known or w.lower() in seen or _strong_name(w) or (hype and not plain_word(w, lowers)):
+                if w.lower() in known or w.lower() in seen or _strong_name(w) or (hype and (not plain_word(w, lowers) or not _title_ordinary(w, lowers))):
                     out.add(w)
         base += len(line) + 1
     return out
@@ -3480,10 +3603,16 @@ def year_forms(text):
     return _SHORT_YEAR.sub(full, text)
 
 
-def verify(before, after, floor=0.0, allow_drop=(), grew="", known=frozenset()):
+def verify(before, after, floor=0.0, allow_drop=(), grew="", known=frozenset(), today=None):
     """(ok, rc, report lines). rc 0 passed, 1 a fact was lost, 2 it did not shrink enough.
     allow_drop: facts cut on purpose, listed, never silent. grew: the reason the text was allowed
-    to grow (an ask to add content); the floor does not apply, the fact check does."""
+    to grow (an ask to add content); the floor does not apply, the fact check does. A weekday that
+    does not match its date in AFTER is a note above the verdict line; it never changes rc."""
+    ok, rc, lines = _verify(before, after, floor, allow_drop, grew, known)
+    return ok, rc, lines[:-1] + weekday_report(weekday_problems(after, today)) + lines[-1:]
+
+
+def _verify(before, after, floor=0.0, allow_drop=(), grew="", known=frozenset()):
     before, after = year_forms(before), year_forms(after)
     lines, dropped, used = [], [], set()
     wb, wa = words(before), words(after)
