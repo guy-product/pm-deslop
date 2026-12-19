@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 (2026-12-19)
+
+The budget makes room for every fact, the cap has no slack, and the skill keeps more of what a cut used to lose.
+
+- `budget --facts N|FILE` takes the fact list: the budget is never under 8 words a fact, so a cap made for a short message cannot push facts out of a long one
+- `budget` counts the whole text, quotes included, as a reader sees it
+- `verify --kind`, `verify --cap` and `check --kind` fail a text over the cap, with no 10% slack. `budget` prints the `--cap` to use
+- `ai-vocab` flags "championing" and "championed". The noun "champion" stays plain
+- `auto`: a message to an agent (SendMessage, an Agent or Task brief) is not outbound, so a turn that only briefs agents is not held. Task notifications and system reminders are not prompts. A slash command is read as typed, so its wrapper's word "message" no longer reads as a send ask
+- The `/deslop` skill: an ask that names its cut ("cut the filler") is that cut only. The fact list goes to the finest grain and holds limits, negatives, who does the work and the reason for an ask, in the source's own words. A number is the point or the proof: a proof in a summary becomes the claim. Who approved or found the work is a frame, and so are ticket ids and other customers' names for an outside reader. A teammate's quote stays word for word. A table keeps every cell. Titles say what happened to the reader's things. A draft that answers sources is checked against the sources alone. The final text never lists what was left out
+
 ## 0.2.0 (2026-12-18)
 
 Cut to a measured length and to your voice, and run the pass without being asked.
