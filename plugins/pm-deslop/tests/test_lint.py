@@ -728,6 +728,9 @@ class AiTells(unittest.TestCase):
         ("ai-vocab", "We studied the intricacies of billing.", "We studied the details of billing."),
         ("ai-vocab", "The interplay between price and churn is clear.", "Price drives churn."),
         ("ai-vocab", "The post garnered 400 replies.", "The post got 400 replies."),
+        # Champion the verb is an AI tell; the noun (a customer's internal sponsor) is plain.
+        ("ai-vocab", "Her team deserves credit for championing the rollout.", "Rachel is our champion at Helio."),
+        ("ai-vocab", "Sales championed the new plan.", "Sales backed the new plan."),
         ("ai-vocab", "The deal bolstered our pipeline.", "The deal added to our pipeline."),
         ("ai-vocab", "The enduring value of the tool is clear.", "The tool is still used daily."),
         ("ai-vocab", "The plan aligns with our goals.", "The plan aligns with the Q3 hiring budget."),

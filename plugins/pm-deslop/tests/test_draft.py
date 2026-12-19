@@ -22,15 +22,32 @@ CUT = "You can group the usage report by team from December 21, in all 40 worksp
 
 
 class Budget(T.TempDir, unittest.TestCase):
-    def test_budget_counts_prose_words_at_the_target(self):
+    def test_budget_counts_the_whole_text_at_the_target(self):
         n, k = F.budget(DRAFT, 40)
-        self.assertEqual(n, F.prose_words(DRAFT))
+        self.assertEqual(n, F.words(DRAFT))
         self.assertEqual(k, int(n * 40 / 100))
         self.assertEqual(F.budget("one two three four five six seven eight nine ten", 50), (10, 5))
+        # A quote counts toward the length: the reader reads it.
+        self.assertEqual(F.budget('one two three "four five six seven" eight nine ten', 40), (10, 4))
+
+    def test_a_fact_list_lifts_a_cap_that_cannot_hold_its_facts(self):
+        self.assertEqual(F.budget_k(359, 143, cap=55, facts=11)[0], 88)
+        self.assertEqual(F.budget_k(359, 143, cap=55, facts=3)[0], 55)
+        self.assertEqual(F.budget_k(30, 12, cap=None, facts=9)[0], 30)  # never above the input
+        self.assertEqual(F.budget_k(359, 143), (143, "the draft target"))
+        facts = self.write("facts.txt", "# facts\nNorthwind\n\n1,200 seats\nFriday\n")
+        self.assertEqual(F.fact_count(facts), 3)
+        self.assertEqual(F.fact_count("7"), 7)
+        p = self.write("long.md", " ".join(f"w{i}" for i in range(100)) + "\n")
+        r = T.run(["budget", p, "--target", "40", "--cap", "15", "--facts", facts], store=self.store)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Write at most 24 words (3 facts at 8 words each", r.stdout)
+        self.assertIn("--cap 24", r.stdout)
+        self.assertEqual(T.run(["budget", p, "--facts", str(self.tmp / "none.txt")], store=self.store).returncode, 2)
 
     def test_cli_budget_uses_the_config_target_and_the_flag(self):
         p = self.write("draft.md", DRAFT)
-        n = F.prose_words(DRAFT)
+        n = F.words(DRAFT)
         r = T.run(["budget", p], store=self.store)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"Input: {n} words. Write at most {int(n * 0.4)} words", r.stdout)
@@ -148,7 +165,7 @@ class HypeTitle(unittest.TestCase):
 
 class KindCaps(T.TempDir, unittest.TestCase):
     """config.json "caps": a word cap per kind of text. budget --kind prints the lower of the cap and
-    the draft target; verify --kind and check --kind fail a text more than 10% over its cap."""
+    the draft target; verify --kind and check --kind fail a text over its cap."""
     LONG = " ".join(f"w{i}" for i in range(200)) + " Northwind needs 1,200 seats.\n"
 
     def test_defaults_are_plain_and_set_in_config(self):
@@ -175,13 +192,16 @@ class KindCaps(T.TempDir, unittest.TestCase):
         self.assertEqual(T.run(["budget", p, "--kind", "tweet"], store=self.store).returncode, 2)
         self.assertEqual(T.run(["budget", p, "--kind", "email", "--cap", "9"], store=self.store).returncode, 2)
 
-    def test_verify_fails_more_than_10_percent_over_the_cap_whatever_the_floor(self):
+    def test_verify_fails_over_the_cap_whatever_the_floor(self):
         b = self.write("before.md", self.LONG)
         a = self.write("after.md", " ".join(["word"] * 20) + " Northwind needs 1,200 seats.\n")
+        n = F.words(pathlib.Path(a).read_text(encoding="utf-8"))
         r = T.run(["verify", b, a, "--floor", "0", "--cap", "20"], store=self.store)
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertIn("the cap for this kind of text is 20", r.stdout)
-        self.assertEqual(T.run(["verify", b, a, "--floor", "0", "--cap", "22"], store=self.store).returncode, 0)
+        # No slack: one word over the cap fails.
+        self.assertEqual(T.run(["verify", b, a, "--floor", "0", "--cap", str(n - 1)], store=self.store).returncode, 2)
+        self.assertEqual(T.run(["verify", b, a, "--floor", "0", "--cap", str(n)], store=self.store).returncode, 0)
         self.assertEqual(T.run(["verify", b, a, "--floor", "0"], store=self.store).returncode, 0)
 
     def test_verify_cap_never_hides_a_lost_fact(self):

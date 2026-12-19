@@ -5,7 +5,7 @@ A moved value is flagged for a human, never blocks; docs/fact-checks.md lists wh
   deslop.py [lint] FILE...              lint, print findings, exit 1 if any (no FILE or -: stdin)
   deslop.py fix FILE...                 apply the safe fixes in place, report what is left
   deslop.py score FILE [--pass-mark N]  0 to 100; exit 0 pass, 1 fail
-  deslop.py budget FILE [--target N] [--kind K]  the most words a rewrite of this draft may keep
+  deslop.py budget FILE [--target N] [--kind K] [--facts F]  the most words a rewrite of this draft may keep
   deslop.py verify BEFORE AFTER         checked facts survived the cut (and the prose shrank by the floor, if set)
   deslop.py facts REWRITE SOURCE...     each fact read in the rewrite is in a source
   deslop.py names FILE                  one thing called by two names (sets from your config)
@@ -24,10 +24,12 @@ Check options: --before FILE, --source FILE (repeatable), --floor N, --draft, --
   (repeatable), --grew "why it grew", --pass-mark N, --kind K or --cap N.
 Verify options: --floor N (default 0, off; "floor" in config.json), --draft (the floor is 100 minus
   the draft target, 60 by default), --allow-drop TOKEN, --grew "why", --kind K or --cap N (fails a
-  text more than 10% over the cap, whatever the floor).
+  text over the cap, counted on the whole text, whatever the floor).
 Budget options: --target N (percent of the words to keep; default "draft_target" in config.json, 40),
   --kind K (a kind named in config.json "caps": message, email, status, post, section) or --cap N:
-  the budget is the lower of the cap and the draft target.
+  the budget is the lower of the cap and the draft target. --facts N or FILE (the fact list, one
+  fact per line): the budget is never under 8 words a fact, so a cap cannot push a fact out.
+  Counted on the whole text, quotes included.
 Facts options: --names A,B, --allow-drop TOKEN (a number or a negation word you changed on purpose).
 
 Exit: 0 clean or passed, 1 findings or failed, 2 usage or read error (verify: 2 did not shrink,
@@ -322,19 +324,22 @@ def cmd_budget(argv):
         if not 0 < target <= 100:
             raise ValueError("--target must be over 0 and at most 100")
         cap = _cap(argv, cfg)
+        facts = F.fact_count(_opt(argv, "--facts"))
         if len(argv) != 1:
             raise ValueError("give one file, or - for stdin")
         text = _read_arg(argv[0])
     except (ValueError, OSError, UnicodeDecodeError) as e:
-        print(f"deslop budget: {e}\nusage: deslop.py budget FILE [--target N] [--kind K | --cap N]", file=sys.stderr)
+        print(f"deslop budget: {e}\nusage: deslop.py budget FILE [--target N] [--kind K | --cap N] [--facts N|FILE]",
+              file=sys.stderr)
         return 2
     n, k = F.budget(text, target)
-    if cap and cap < k:
-        print(f"Input: {n} words. Write at most {cap} words (the cap for this kind; {target:g}% of {n} is {k}); "
-              f"cut at least {n - cap}.")
+    kk, why = F.budget_k(n, k, cap, facts)
+    if kk != k:
+        print(f"Input: {n} words. Write at most {kk} words ({why}; {target:g}% of {n} is {k}); cut at least {n - kk}.")
     else:
         print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
-    print(f"Then: deslop.py verify <before> <after> --draft (fails a cut that keeps over {target:g}%).")
+    print(f"Then: deslop.py verify <before> <after> --draft --cap {kk} (fails over {kk} words, "
+          f"and a cut that keeps over {target:g}% of the prose).")
     return 0
 
 
