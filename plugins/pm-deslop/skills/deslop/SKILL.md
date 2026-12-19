@@ -40,7 +40,8 @@ An ask that names its cut ("cut the filler", "fix the tone", "just the opener") 
 
 What the reader already knows or never needed is not a fact to keep; it is a frame around one. Cut it whole, and name each name or number that goes with it with `--allow-drop` in the check:
 
-- Who asked for the work, who approved, found or reviewed it ("legal signed off", "the on-call engineer spotted it"), and a pointer to where a fact is recorded ("as announced in", "per the ticket", "as noted in the tracker"): the reader can find it, and the fact stands without it
+- Who asked for the work, who approved, found, reviewed or helped with it ("legal signed off", "the on-call engineer spotted it", "with Dan from the backend team" in a list of what the sender did), and a pointer to where a fact is recorded ("as announced in", "per the ticket", "as noted in the tracker"): the reader can find it, and the fact stands without it
+- How a tool or setting works, where it lives or the role it needs, told to a reader who uses it: say what to change, not how it works
 - A recap of what the reader saw, did or asked for, such as a status's done list sent to the manager who watched it ship
 - A sender's introduction and credentials in a first note, unless the ask is a cover letter or a CV
 - Background, scene-setting, why the work is important, and a coined label (say the plain words for what it is)
@@ -55,6 +56,8 @@ A number is the point or the proof. The point stays: a date, a deadline, a targe
 How to cut:
 
 - Cut whole sentences before words. Under a tight budget, trimming words from every sentence does not get there and leaves clipped fragments. Fewer points, each a plain sentence
+- Short means fewer points, never clipped fragments: every line keeps its subject and verb ("Snoozed findings reopen when the snooze ends", not "no closing and reopening"). When the budget is met only with fragments, drop a point the reader does not need; when none can go, stay over it and pass `--cap` with the words reached. A few words over is not a fail, a fragment is
+- An item that needs the reader to act (connect, sign in, turn on, ask support) says what to do and where, from the sources given. A workaround says it is one, and until whose fix
 - The opener is the one the voice profile names for this kind of text. A why section (a spec, a ticket, a pitch) with none named starts with the outcome for the customer, then the evidence; never with the problem alone or who asked. This holds when the draft opens on an incident or the history: the first sentence becomes what the customer should get, and the incident follows as the evidence
 - What the reader must do before a date (a breaking change, an action on their side) comes first, ahead of news they only read
 - A summary box (Summary, TL;DR, overview) is the problem, the decision and how, in a few plain sentences: no numbers, dates, examples or targets, which the sections under it hold. A doc that had one keeps one

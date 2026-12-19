@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (2026-12-19)
+
+Tighter without clipping, and clear on what the reader must do.
+
+- Short means fewer points, never clipped fragments. Every line keeps its subject and verb; when no point can go, the text stays a few words over the budget
+- Who helped with the work is a frame, and so is how a tool works when told to someone who uses it
+- An item the reader must act on says what to do and where. A workaround says it is one, and until whose fix
+
 ## 0.3.0 (2026-12-19)
 
 The budget makes room for every fact, the cap has no slack, and the skill keeps more of what a cut used to lose.
