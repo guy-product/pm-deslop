@@ -602,23 +602,53 @@ def prose_words(t):
 
 
 def over_cap(text, cap):
-    """The words of text when they run more than 10% past cap, else None. Counted as budget counts."""
-    n = prose_words(text) or words(text)
-    return n if cap and n > cap * 1.1 else None
+    """The words of text when they run past cap, else None. Counted on the whole text, as budget
+    counts and a reader sees it. No slack: budget --facts already makes room for every fact."""
+    n = words(text)
+    return n if cap and n > cap else None
 
 
 def cap_report(n, cap):
-    return (f"REJECTED: {n} words, the cap for this kind of text is {cap} (10% over is the most). Facts left "
-            "is no reason to run long: write it again from the fact list, one plain sentence per fact, then "
-            "cut repeated words.")
+    return (f"REJECTED: {n} words, the cap for this kind of text is {cap}, counted on the whole text as a "
+            "reader sees it. Cut a frame or a repeated word, never a fact: write it again from the fact list, "
+            "one plain sentence per fact.")
 
 
 def budget(text, target):
-    """(input prose words, the most a rewrite may keep at target percent). Counted on prose, as
-    verify measures the cut, so a rewrite that meets the budget clears verify --draft. A model
-    cannot count its own words, so the number comes from here."""
-    n = prose_words(text) or words(text)
+    """(input words, the most a rewrite may keep at target percent). Counted on the whole text,
+    quotes and frozen lines included, as a reader or a word counter sees it: a quote is part of the
+    length the reader gets, so the prose around it gives the room. A model cannot count its own
+    words, so the number comes from here."""
+    n = words(text)
     return n, int(n * float(target) / 100)
+
+
+# A fact line runs about 11 words and often holds two facts: 8 words a fact is the room a list needs.
+WORDS_PER_FACT = 8
+
+
+def fact_count(arg):
+    """--facts: a number, or a file with one fact per non-empty line (lines starting with # aside)."""
+    if arg is None:
+        return None
+    if str(arg).strip().isdigit():
+        return int(arg)
+    lines = pathlib.Path(arg).read_text(encoding="utf-8").splitlines()
+    return sum(1 for ln in lines if ln.strip() and not ln.lstrip().startswith("#"))
+
+
+def budget_k(n, k, cap=None, facts=None):
+    """(the budget, why). The draft target k and the kind's cap set the length; a fact list sets a
+    floor of WORDS_PER_FACT words a fact, since a cap made for a short message cannot hold a long
+    one's facts and would push them out. Never above the input's n words."""
+    base, why = k, "the draft target"
+    if cap and cap < k:
+        base, why = cap, "the cap for this kind"
+    if facts:
+        need = min(facts * WORDS_PER_FACT, n)
+        if need > base:
+            return need, f"{facts} facts at {WORDS_PER_FACT} words each; {why} was {base}"
+    return base, why
 
 
 ACRONYM = re.compile(r"\b[A-Z][A-Z0-9]{1,7}s?\b")

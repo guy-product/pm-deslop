@@ -113,6 +113,35 @@ class Stop(T.TempDir, unittest.TestCase):
         # No gate_paths: a file alone holds nothing.
         self.assertIsNone(A.auto_stop(self.transcript([entry_user(OTHER[0]), wrote]), self.cfg()))
 
+    def test_messages_to_agents_are_not_outbound(self):
+        notes = [entry_user("Send the update message to the docs stream"),
+                 entry_tool("SendMessage", {"to": "stream-d", "message": DRAFT})]
+        self.assertIsNone(A.auto_stop(self.transcript(notes), self.cfg()))
+        brief = [entry_user("Write a status message for Dana"), entry_tool("Agent", {"prompt": DRAFT})]
+        self.assertIsNone(A.auto_stop(self.transcript(brief), self.cfg()))
+        self.assertFalse(A.is_send_ask("send a message to the subagent with the new brief"))
+        self.assertIsNone(A.hook_prompt({"prompt": "Draft a message to the coordinator agent"}, self.cfg()))
+        # A file that leaves the chat is still held, agents or not.
+        d = self.write("drafts/post.md", DRAFT)
+        e = [entry_user(OTHER[0]), entry_tool("SendMessage", {"message": "x"}),
+             entry_tool("Write", {"file_path": d, "content": DRAFT})]
+        self.assertIsNotNone(A.auto_stop(self.transcript(e), self.cfg(gate_paths=["*/drafts/*"])))
+
+    def test_injected_notices_are_not_prompts(self):
+        note = entry_user("<task-notification>Background command completed. Update the status message."
+                          "</task-notification>")
+        self.assertIsNone(A.auto_stop(self.transcript([entry_user(OTHER[0]), note]), self.cfg()))
+        self.assertIsNone(A._prompt_text(entry_user("<system-reminder>write the post</system-reminder>")))
+        self.assertIsNone(A.hook_prompt({"prompt": "<task-notification>Write the post</task-notification>"},
+                                        self.cfg()))
+
+    def test_a_slash_command_is_read_as_typed(self):
+        wrapped = ("<command-message>notes</command-message>\n<command-name>/notes</command-name>\n"
+                   "<command-args>taking notes. dont change the draft yet</command-args>")
+        self.assertEqual(A.typed(wrapped), "/notes taking notes. dont change the draft yet")
+        self.assertEqual(A.typed("plain words"), "plain words")
+        self.assertIsNone(A.auto_stop(self.transcript([entry_user(wrapped)]), self.cfg()))
+
     def test_a_bad_transcript_holds_nothing(self):
         self.assertIsNone(A.auto_stop({"transcript_path": str(self.tmp / "none.jsonl")}, self.cfg()))
         self.assertIsNone(A.auto_stop({}, self.cfg()))
