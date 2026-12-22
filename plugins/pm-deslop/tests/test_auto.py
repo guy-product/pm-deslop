@@ -147,6 +147,25 @@ class Stop(T.TempDir, unittest.TestCase):
         self.assertIsNone(A.auto_stop({}, self.cfg()))
 
 
+class Warnings(T.TempDir, unittest.TestCase):
+    """The reply stays short, and what the skill says to tell the user still gets through."""
+
+    def test_the_hook_and_the_skill_let_a_warning_through(self):
+        cfg = dict(C.load(str(self.store)), auto=True, extensions=[".md"], gate_paths=["*/drafts/*"], min_words=20)
+        ask = {"type": "user", "message": {"content": SEND_ASKS[0]}}
+        path = self.write("drafts/p.md", "word " * 30)
+        wrote = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Write", "input": {"file_path": path}}]}}
+        said = {"type": "assistant", "message": {"content": [{"type": "text", "text": "Here it is."}]}}
+        for text in (A.SEND_LINE, A.stop_reason([ask, said], cfg), A.stop_reason([ask, wrote], cfg)):
+            with self.subTest(text=text[:60]):
+                self.assertIn("what the skill says to tell the user", text)
+                self.assertNotIn("final text only", text)
+        skill = (T.PLUGIN / "skills/deslop/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Add one line for each thing a step above says to tell the user", skill)
+        self.assertNotIn("Never list a fact you left out", skill)
+
+
 class Hooks(NeedsBash, T.TempDir, unittest.TestCase):
     def hook(self, event, payload, **opts):
         env = {k: v for k, v in T.ENV.items() if not k.startswith("CLAUDE_PLUGIN_OPTION_")}

@@ -4,7 +4,8 @@ Two hook events. Silent unless "auto" is on (plugin option or config.json); off 
 
   prompt  UserPromptSubmit. A prompt that asks for text someone else will read (write, draft or
           update a post, message, email, doc, PRD, status, release notes ...) gets one line of
-          context: write it to a file, run the deslop skill on it, show the final text only. A
+          context: write it to a file, run the deslop skill on it, show the final text and only
+          what the skill says to tell the user. A
           prompt that names deslop, starts with "/", or asks for code gets nothing; nor does an
           ask for a message to an agent (a subagent, a stream, the coordinator).
   stop    Stop. Reads this turn from the transcript. When the prompt was such an ask, or the turn
@@ -59,7 +60,7 @@ SEND_LINE = (f"{LABEL} This ask makes text that leaves the chat. Write it to a f
              "(`deslop.py budget --kind message|email|status|post|section`). "
              "Keep every fact the reader needs and cut what they already know. Reply with the final text "
              "and at most one line after it (where it is saved, or a question only the user can answer); "
-             "no cut report, no check results, no list of what was left out. Pass the fact list to the "
+             "no cut report and no check results, except what the skill says to tell the user. Pass the fact list to the "
              "budget too (--facts), so the cap never pushes a fact out.")
 
 
@@ -189,9 +190,9 @@ def stop_reason(entries, cfg):
         return None  # the drafted text went to agents (a brief, a SendMessage note), not out of the chat
     if files:
         return (f"{LABEL} {', '.join(files)} leaves the chat and has not had the de-slop pass. Run the deslop "
-                "skill on it now, then show the final text only.")
+                "skill on it now, then show the final text and only what the skill says to tell the user.")
     return (f"{LABEL} This turn drafted text to send with no de-slop pass. Save the final draft to a file, run "
-            "the deslop skill on it, then show the final text only.")
+            "the deslop skill on it, then show the final text and only what the skill says to tell the user.")
 
 
 def auto_stop(payload, cfg):

@@ -78,8 +78,8 @@ How to cut:
    ```
 
    - `--kind` (or `--cap` with the budget's number) fails a text over the cap, counted on the whole text, whatever the floor. There is no slack, so write to the budget minus a tenth. The fact list already lifted the budget to fit the facts, so facts left is no reason to run long: write it again from the fact list, one plain sentence per fact
-   - `WEEKDAY DOES NOT MATCH THE DATE`: keep the weekday and the date as the source has them and ask the user which is right, in the one line under the final text. It does not block the receipt. Only this flag raises a date: a weekday with an ordinal and no month ("Wednesday the 20th") means the next month where that day is that weekday
-   - A draft that answers or retells sources (a reply to a thread, a recap of notes) is not a source itself: its own numbers, names and dates can be made up. Run `deslop.py facts <file> <each source>` without the draft too. A fact only the draft held is cut when the sentence stands without it; when the sentence needs it, keep it and ask in the line under the final text: "Unsourced: <fact>"
+   - `WEEKDAY DOES NOT MATCH THE DATE`: keep the weekday and the date as the source has them and ask the user which is right, in a line under the final text. It does not block the receipt. Only this flag raises a date: a weekday with an ordinal and no month ("Wednesday the 20th") means the next month where that day is that weekday
+   - A draft that answers or retells sources (a reply to a thread, a recap of notes) is not a source itself: its own numbers, names and dates can be made up. Run `deslop.py facts <file> <each source>` without the draft too. A fact only the draft held is cut when the sentence stands without it; when the sentence needs it, keep it and ask in a line under the final text: "Unsourced: <fact>"
 
    - On a LOST or ADDED fact, put the real fact back or take the invented one out
    - When a fact was cut or changed on the user's word, rerun with the `--allow-drop` flags check printed for it, and tell the user
@@ -89,7 +89,7 @@ How to cut:
    - The cut floor is off unless the user's config sets `floor`. When it blocks a targeted edit the user asked for, rerun with `--floor 0` and tell the user; when they asked you to add content, pass `--grew "<their ask>"`. Never cut a sentence they did not ask you to cut to clear the floor
    - `--draft` fails a cut that keeps more than the draft target. Cut a whole sentence and run again, two more passes at most, then tell the user the count
 10. Fix what it lists and run check again until it writes a receipt. When the voice profile has a checks list, run it on the final text yourself and fix each miss first. Then hand over or send that exact text. Any edit voids the receipt.
-11. Show the final text, then one line at most: where it is saved, the frames you dropped with `--allow-drop`, or a question only the user can answer. No cut report, no word counts, no options, unless the user asks for them. Never list a fact you left out: a fact that did not fit means the cut is wrong.
+11. Show the final text, then one line at most: where it is saved, the frames you dropped with `--allow-drop`, or a question only the user can answer. Add one line for each thing a step above says to tell the user, such as a fact check that did not run or a point you dropped. No cut report, no other word counts, no options, unless the user asks for them. A fact that did not fit means the cut is wrong: put it back.
 
 Never game the check to get a receipt. A receipt means the text passed, not that you found a version the checks cannot see:
 
