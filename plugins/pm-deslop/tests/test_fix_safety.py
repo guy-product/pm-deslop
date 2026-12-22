@@ -217,6 +217,16 @@ class Settings(Case):
         self.config({})
         self.assertEqual(self.cli("lint", p).stderr, "")     # the store's own rules.json is optional
 
+    def test_a_rules_file_saved_with_a_bom_is_read(self):
+        p = self.write("x.md", "We leverage synergy.\n")
+        text = json.dumps({"rules": [{"name": "house", "terms": {"synergy": "teamwork"}}]})
+        for lead in ("", "\ufeff"):                     # PowerShell 5.1 writes the second kind
+            self.store.mkdir(parents=True, exist_ok=True)
+            (self.store / "rules.json").write_text(lead + text, encoding="utf-8")
+            r = self.cli("lint", p)
+            self.assertEqual(r.stderr, "")
+            self.assertIn("house", r.stdout)
+
     def test_a_bad_allow_or_terms_entry_is_named_and_the_rest_runs(self):
         p = self.write("x.md", "We utilize it. It is really good.\n")
         self.config({"allow": {"filler": ["("], "intensifier": ["really"]}})
