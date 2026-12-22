@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3 (2026-12-22)
+
+- A "not" added to "all", "every" or "always" is refused: "All plans include SSO" turned into "Not all plans include SSO"
+- A hedge cut whole is refused: "Not all plans include SSO" turned into "Plans include SSO". "Only some plans", "most plans" and "all plans except Free" still pass, and each refusal prints its own `--allow-drop` flag
+- The `/deslop` skill and the `auto` hook no longer hold back a warning to keep the reply to one line: a fact check that did not run, or a point that was dropped, gets a line of its own under the text
+- Speed tests: a slow machine no longer fails them, a step slower than linear still does
+
 ## 0.3.2 (2026-12-22)
 
 Fixes from a full review: changed facts that passed, `fix` edits that broke text, and copies the gate misread.
