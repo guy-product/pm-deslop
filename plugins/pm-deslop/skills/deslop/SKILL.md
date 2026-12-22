@@ -69,10 +69,12 @@ How to cut:
 - A narrative for a reader outside the team (a hiring panel, a board, a customer's executive), when the voice profile has no format for it: short paragraphs of short sentences, no bullets or bold lead-ins, the argument first, the decision in the first person
 - The user's house format for this kind of text wins over the draft's form: a header case, a greeting, a bullet marker. Otherwise keep the input's form: prose stays prose, a list stays a list. Never turn sentences into bullets or bullets into a table to save words. A table keeps every row and column: cut the prose that repeats it, never its cells
 
-9. Run the check, naming every file the facts come from. For a draft, add `--draft`: the cut must reach the draft target. Add `--allow-drop "<exact text>"` for each name or number that went with a frame:
+9. Run the check, naming every file the facts come from. For a draft, add `--draft`: the cut must reach the draft target. When budget printed `--floor 0 --cap <budget>` in its "Then" line, the fact list lifted the budget over that target: pass those two flags in place of `--draft` and `--kind`. Add `--allow-drop "<exact text>"` for each name or number that went with a frame:
 
    ```bash
    deslop.py check <file> --before draft.before.md --source <each source file> --draft --kind <kind>
+   # when the fact list lifted the budget:
+   deslop.py check <file> --before draft.before.md --source <each source file> --floor 0 --cap <budget>
    ```
 
    - `--kind` (or `--cap` with the budget's number) fails a text over the cap, counted on the whole text, whatever the floor. There is no slack, so write to the budget minus a tenth. The fact list already lifted the budget to fit the facts, so facts left is no reason to run long: write it again from the fact list, one plain sentence per fact
