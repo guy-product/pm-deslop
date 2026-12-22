@@ -6,7 +6,7 @@ The name sets come from your config (config.json, key "names"); deslop ships non
    "case_sensitive": false, "note": "where this name was decided"}
 
 A text warns when it uses two or more names from one set. One alias alone is not a mix.
-Skipped: fenced code, inline code, quoted text, blockquotes, links and bare URLs. A name in
+Skipped: YAML front matter, fenced code, inline code, quoted text, blockquotes, links and bare URLs. A name in
 brackets right after another name from its set is a gloss ("BS (the Billing Service)") and does not
 count. Two names from one set on the same line, outside that form, are a mix like any other.
 """
@@ -19,9 +19,7 @@ import pathlib
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-FENCE = re.compile(r"^\s*(```|~~~)")
 MASKS = [
-    re.compile(r"`[^`\n]*`"),
     re.compile(r"!?\[[^\]\n]*\]\([^)\n]*\)"),
     re.compile(r"<https?://[^>\s]+>|https?://\S+"),
     re.compile(r'"[^"\n]*"'),
@@ -51,17 +49,19 @@ def _blank(m):
 
 
 def visible_lines(text, html=False):
-    """Lines with every skipped span blanked out, so line numbers still match the file."""
+    """Lines with every skipped span blanked out, so line numbers still match the file. Front
+    matter, fences and code spans are the ones the lint masks."""
+    import deslop_lint as L  # noqa: PLC0415
     if html:
         text = HTML_SKIP.sub(_blank, text)
         text = HTML_TAG.sub(_blank, text)
-    out, inside = [], False
-    for line in text.split("\n"):
-        if FENCE.match(line):
-            inside = not inside
-            out.append("")
-            continue
-        if inside or line.lstrip().startswith(">"):
+    else:
+        text = L.FRONT.sub(_blank, text)
+    fenced = L.fence_lines(text)
+    text = "\n".join("" if n in fenced else ln for n, ln in enumerate(text.split("\n"), 1))
+    out = []
+    for line in L.CODE_SPAN.sub(_blank, text).split("\n"):
+        if line.lstrip().startswith(">"):
             out.append("")
             continue
         for rx in MASKS:
@@ -138,7 +138,10 @@ class _NamesFinder:
         self.sets = sets
 
     def __call__(self, text, masked, opts):
-        for m in find_mixes(text, self.sets):
+        # A finder is not told the file's format: the mask it is given shows which one it was read as.
+        import deslop_lint as L  # noqa: PLC0415
+        html = "<" in text and masked == L.fold_apostrophes(L.mask(text, "html"))
+        for m in find_mixes(text, self.sets, html):
             for name, ls in m["names"].items():
                 if name == m["canonical"]:
                     continue

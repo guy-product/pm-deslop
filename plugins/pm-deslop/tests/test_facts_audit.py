@@ -1,4 +1,4 @@
-"""Fact checks from the December 2026 review: each fault with a case that must be refused or
+"""Fact and name checks from the December 2026 review: each fault with a case that must be refused or
 passed, and controls that were right before and must stay so.
 Run: python -I tests/test_facts_audit.py
 
@@ -8,13 +8,15 @@ H (the same facts in other words: verify and check pass), src-L and src-H (a sou
 from __future__ import annotations
 
 import datetime
+import json
 import pathlib
 import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import common as T  # noqa: E402,F401
+import common as T  # noqa: E402
 import deslop_facts as F  # noqa: E402
+import deslop_names as N  # noqa: E402
 
 CASES = {
     "scale": [
@@ -256,6 +258,43 @@ class Weekday(unittest.TestCase):
                 got = F.weekday_problems(text, self.TODAY)
                 self.assertEqual(len(got), 0 if "29" in text else 1, got)
         self.assertEqual(len(F.weekday_problems("Meet Fri 29 Dec.", self.TODAY)), 1)
+
+
+class NameSets(T.TempDir, unittest.TestCase):
+    SETS = [{"canonical": "Billing Service", "aliases": ["BS"]}]
+
+    def _both(self, name, text):
+        """(names rc, lint names a mix) for one file."""
+        self.store.mkdir(exist_ok=True)
+        (self.store / "config.json").write_text(json.dumps({"names": self.SETS}), encoding="utf-8")
+        p = self.write(name, text)
+        return T.run(["names", p], store=self.store).returncode, \
+            "warning names" in T.run(["lint", p], store=self.store).stdout
+
+    def test_front_matter_is_not_read(self):
+        self.assertEqual(self._both("n.md", "---\ntags: BS\n---\n\nBilling Service is up.\n"), (0, False))
+
+    def test_text_after_front_matter_or_a_rule_is_read(self):
+        self.assertEqual(self._both("n.md", "---\ntags: x\n---\n\nBilling Service is up. BS is down.\n"), (1, True))
+        self.assertEqual(self._both("n.md", "Billing Service is up.\n\n---\nBS is down.\n---\n"), (1, True))
+        self.assertEqual(N.find_mixes("---\ntags: x\n---\nBS\nBilling Service", self.SETS)[0]["names"]["BS"], [4])
+
+    def test_lint_skips_the_html_blocks_names_skips(self):
+        for tag in ("pre", "code", "blockquote", "a"):
+            with self.subTest(tag=tag):
+                self.assertEqual(self._both("n.html", f"<p>Billing Service is up.</p><{tag}>BS</{tag}>"), (0, False))
+
+    def test_code_is_skipped_as_the_lint_skips_it(self):
+        fence = "`" * 4
+        for code in (f"{fence}\n```\nBS\n```\nBS\n{fence}\n", "```\n~~~\nBS\n```\n", "Run ``BS `x` BS`` now.\n",
+                     "Run `BS` now.\n", "```\nBS\n```\n"):
+            with self.subTest(code=code):
+                self.assertEqual(self._both("n.md", "Billing Service is up.\n\n" + code), (0, False))
+                self.assertEqual(self._both("n.md", "Billing Service is up.\n\n" + code + "\nBS is down.\n"), (1, True))
+
+    def test_html_text_and_markdown_are_still_read(self):
+        self.assertEqual(self._both("n.html", "<p>Billing Service is up.</p><p>BS is down.</p>"), (1, True))
+        self.assertEqual(self._both("n.md", "Billing Service is up. BS is down.\n"), (1, True))
 
 
 if __name__ == "__main__":
