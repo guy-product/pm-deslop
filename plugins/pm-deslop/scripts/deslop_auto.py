@@ -9,8 +9,9 @@ Two hook events. Silent unless "auto" is on (plugin option or config.json); off 
           ask for a message to an agent (a subagent, a stream, the coordinator).
   stop    Stop. Reads this turn from the transcript. When the prompt was such an ask, or the turn
           wrote a prose file under gate_paths, and no deslop command or skill ran after it, the
-          stop is held once with the reason. A second stop in the same turn (stop_hook_active)
-          always passes, so it can never loop.
+          stop is held once with the reason. A slash command is no such ask, but a gated file it
+          wrote is held; a prompt that names deslop never is. A second stop in the same turn
+          (stop_hook_active) always passes, so it can never loop.
 
 Not outbound: text sent to another agent (SendMessage, an Agent or Task brief) and the lines the
 harness injects as user entries (task notifications, system reminders). A turn that wrote no file
@@ -172,8 +173,9 @@ def _held(path, cfg):
 def stop_reason(entries, cfg):
     """Why this turn may not end yet, or None."""
     prompt, calls = turn(entries)
-    if NAMED.search(prompt or "") or (prompt or "").lstrip().startswith("/"):
+    if NAMED.search(prompt or ""):
         return None  # the pass was asked for by name: the skill runs it, this hook stays out
+    slash = (prompt or "").lstrip().startswith("/")     # another command: only its gated files count
     ran, files = False, []      # files: gated ones written since the last pass
     for name, inp in calls:
         path = inp.get("file_path") if name in ("Write", "Edit", "MultiEdit") else None
@@ -181,7 +183,7 @@ def stop_reason(entries, cfg):
             ran, files = True, []
         elif path and path not in files and _held(path, cfg):
             files.append(path)
-    if not files and (ran or not is_send_ask(prompt)):
+    if not files and (ran or slash or not is_send_ask(prompt)):
         return None
     if not files and any(n in AGENT_TOOLS for n, _ in calls):
         return None  # the drafted text went to agents (a brief, a SendMessage note), not out of the chat
