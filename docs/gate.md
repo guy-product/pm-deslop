@@ -15,7 +15,11 @@ With `gate` on, a send needs a receipt:
 
 The end of a turn can need one too. When Claude stops, every prose file (`extensions`) it wrote this session under `gate_paths` needs a receipt for its current text. A folder reached through a link matches by either path. The `gate_paths` list is empty by default, so this stop gate holds nothing until you name a folder. If you keep drafts in a `drafts/` folder, `"gate_paths": ["*/drafts/*"]` in `config.json` holds every one until it passes. The stop gate blocks at most 3 times in a row. Then it lets the turn end with a warning and stops tracking those files until Claude writes them again. It can never trap a session or block every later turn.
 
-A text matches a receipt when it is the same after markdown marks, list markers, curly quotes and spacing are folded. It also matches when all its lines are an unbroken run of one receipted text, in the same order. So a section of a checked draft passes. A line added, a line taken from the middle or a reordering does not.
+A text matches a receipt when it is the same after markdown marks, list markers, curly quotes and spacing are folded. Case is compared: "acme" is not "ACME". It also matches when all its lines are an unbroken run of one receipted text, in the same order. So a section of a checked draft passes. A line added, a line taken from the middle or a reordering does not.
+
+Receipts written before case was compared are not read, so those texts need a new `check`.
+
+The last check of a text counts. A `check` that fails removes the receipt an earlier check wrote for that exact text, also when it failed on a wrong `--before`: run it again with the right one.
 
 The gate is a guard against mistakes, not a security boundary. It does not see text built another way, such as a script's output piped to the clipboard, or these rarer copies:
 

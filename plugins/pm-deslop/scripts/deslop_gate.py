@@ -12,8 +12,9 @@ The hooks (Claude Code hook JSON on stdin):
   pre     before a send. A tool matching send_tools, or a clipboard copy in Bash or PowerShell,
           is denied when its text holds a placeholder, or when a text of min_words or more has
           no receipt. Text matches a receipt when it is the same text after normalising
-          (markdown marks, list markers, curly quotes and spacing folded), or when its lines,
-          every one of them, are an unbroken run of lines of one receipted text, in order.
+          (markdown marks, list markers, curly quotes and spacing folded; case is compared), or
+          when its lines, every one of them, are an unbroken run of lines of one receipted text,
+          in order.
           A clipboard copy's text is what reaches the clipboard: a prose file (extensions) it
           reads, a heredoc or here-string, a quoted or echoed string, or a variable set to one
           of these earlier in the command. A copy that passes prose through another command
@@ -26,8 +27,9 @@ The hooks (Claude Code hook JSON on stdin):
 A receipt holds hashes, none of the text: the hash of the whole normalised text and one per line,
 each keyed with a random salt made once per store (<store>/salt), so a short line cannot be
 guessed back from its hash. A receipt from an older version that held the text is rewritten as
-hashes the first time it is read; an older receipt of unsalted hashes is not read, so that text
-needs check again. Receipts older than receipt_days are removed when a new one is written.
+hashes the first time it is read; an older receipt of unsalted hashes, or of hashes that folded
+case, is not read, so that text needs check again. A check that fails removes the receipt an
+earlier check wrote for the same text. Receipts older than receipt_days are removed when a new one is written.
 
 The gate is a guard against mistakes, not a security boundary: a command that builds the text
 some other way (a script's output piped to the clipboard) is not seen.
@@ -68,14 +70,14 @@ def norm_line(s):
     s = re.sub(r"^\s*(?:[-*+\u2022]|\d+[.)])\s+", "", s)
     s = _STRIP.sub(" ", s)
     s = s.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
-    return re.sub(r"\s+", " ", s).strip().lower()
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def norm_lines(text):
     return [n for n in (norm_line(x) for x in text.replace("\r\n", "\n").split("\n")) if n]
 
 
-RECEIPT_VERSION = 2
+RECEIPT_VERSION = 3      # 2 folded case: "ACME" and "acme" shared a receipt
 _SALTS = {}
 
 
@@ -157,6 +159,20 @@ def write_receipt(text, store=None, keep_days=None, **fields):
     if keep_days and _prune_due(store):
         prune_receipts(store, keep_days)
     return p
+
+
+def drop_receipt(text, store=None):
+    """Remove the receipt of exactly this text. True when there was one."""
+    k = text_key(text, store)
+    try:
+        (receipt_dir(store) / f"{k}.json").unlink()
+    except OSError:
+        return False
+    idx = _index_load(store)
+    if idx is not None:
+        _index_drop(idx, k)
+        _index_save(store, idx)
+    return True
 
 
 PRUNE_STAMP = ".pruned"
@@ -369,7 +385,7 @@ def _read_receipt(f, store=None):
     if isinstance(row.get("text"), str):
         return _migrate(f, row, store)
     if row.get("v") != RECEIPT_VERSION:
-        return None     # unsalted hashes from an older version: check the text again
+        return None     # hashes from an older version, unsalted or with case folded: check the text again
     if "grew" in row or "allow_drop" in row:
         _scrub(pathlib.Path(f), row)
     return row
@@ -499,7 +515,9 @@ def run_check(text, cfg, label="<text>", before=None, sources=(), floor=None, al
         scope = "" if facts_ran else " (lint only: no fact check ran)"
         out.append(f"RECEIPT written for this exact text{scope} ({rp.stem[:12]}). Any edit voids it.")
     elif not ok:
-        out.append("NO RECEIPT: fix what is listed above, then run check again.")
+        gone = write and drop_receipt(text, store)
+        out.append("NO RECEIPT: fix what is listed above, then run check again."
+                   + (" The receipt an earlier check wrote for this text is removed." if gone else ""))
     return ok, out, rp
 
 
