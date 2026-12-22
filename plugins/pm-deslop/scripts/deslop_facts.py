@@ -2870,7 +2870,7 @@ NEG_SKIP = {"be", "been", "being", "is", "are", "was", "were", "am", "do", "does
             "really", "always", "currently", "still", "also", "even", "the", "a", "an", "any", "to",
             "longer", "more", "fully", "officially", "actually", "get", "got"}
 # "not only", "not just", "not all": a hedge or a contrast, not a negation of the word after it. "Not
-# all", "not every" and "not always" that lose their "not" are read by _universal_flips.
+# all", "not every" and "not always" that lose or gain their "not" are read by _universal_flips.
 NEG_CANCEL = {"only", "just", "merely", "necessarily", "quite", "exactly", "sure", "much", "as", "all",
               "every", "always", "one", "matter", "that", "too", "so", "least", "bad", "until"}
 _CLAUSE = re.compile(r"[.,;:!?()\[\]\n]|\s(?:but|and|or|while|whereas|although)\s")
@@ -3671,14 +3671,40 @@ _NARROW = {"if", "when", "whenever", "once", "unless", "except", "excluding", "b
            "nearly", "practically", "virtually"}
 _NARROW_PHRASE = re.compile(r"(?i)\b(?:other than|apart from|aside from|(?:all|every|each)(?:[ \t]+[\w'\u2019-]+){0,2}[ \t]+but)\b")
 _CLAIM_SPLIT = re.compile(r"[,()\[\]\u2014]|\s(?:but|and|or|while|whereas|although|because|so)\s", re.I)
+# Words that take part of a claim back: "All plans include SSO. Free is the exception."
+_TAKES_BACK = _PART_WORDS | _NARROW | {"exception", "exceptions", "excluded", "excludes", "without", "lack", "lacks",
+                                       "missing"}
+# Openers of a phrase that limits the clause next to it: "On Enterprise, plans include SSO",
+# "Plans include SSO, starting with Pro".
+_LIMITS = {"on", "for", "in", "with", "at", "from", "under", "by", "within", "since", "after", "before", "as", "to",
+           "starting", "depending", "provided", "subject", "where", "given", "assuming", "through", "via", "during"}
+_BARE_INERT = {"is", "are", "was", "were", "has", "have", "do", "does"}     # "every job has" is "jobs have"
+_TIME_FILLER = {"today", "now", "currently", "still", "yet"}     # as _stem leaves them
 _FLIP_SCANNED = 50      # claims compared with each hedge, so a long text of one claim stays linear
 
 
 class _Said:
-    """One clause: the stems of its words, the words as typed, and what narrows its sentence."""
+    """One clause: the stems of its words, the words as typed, what narrows its sentence, the number
+    of that sentence in _sentences, and its words in lower case."""
 
-    def __init__(self, stems, shown, narrow, order=()):
-        self.stems, self.shown, self.narrow, self.order = stems, shown, narrow, order
+    def __init__(self, stems, shown, narrow, sent, low, order=()):
+        self.stems, self.shown, self.narrow, self.sent, self.low, self.order = stems, shown, narrow, sent, low, order
+
+
+@_once
+def _sentences(text):
+    """[(sentence, its end mark, its words in lower case)], the ones with no word left out."""
+    parts = _SENT_END.split(text)
+    cut = ((s, e, [w.lower() for w in _ALPHA_WORD.findall(s)]) for s, e in zip(parts[::2], parts[1::2] + [""]))
+    return [c for c in cut if c[2]]
+
+
+_HEDGE_STOP = LEAD | NOT_UNIT | NEG_SKIP | _UNIVERSAL_SAID | {"one", "single", "them"}
+
+
+def _content(low):
+    """[(place, stem)] of the words of a clause that say what it claims."""
+    return [(i, _stem(w)) for i, w in enumerate(low) if len(w) >= 3 and w not in _HEDGE_STOP and not _is_negator(w)]
 
 
 @_once
@@ -3687,25 +3713,19 @@ def _universals(text):
     ones that say "all", "every", "each" or "always" with nothing against it; and the ones that say a
     part ("some", "only") or negate, the ways an honest rewrite keeps a hedge."""
     hedged, stated, partial = [], [], []
-    stop = LEAD | NOT_UNIT | NEG_SKIP | _UNIVERSAL_SAID | {"one", "single", "them"}
-    parts = _SENT_END.split(text)
-    for sent, end in zip(parts[::2], parts[1::2] + [""]):
-        low = [w.lower() for w in _ALPHA_WORD.findall(sent)]
-        if not low:
-            continue
+    for no, (sent, end, low) in enumerate(_sentences(text)):
         narrow = _NARROW.intersection(low) | {m.group(0).lower() for m in _NARROW_PHRASE.finditer(sent)}
         for clause in _CLAIM_SPLIT.split(sent):
             toks = _ALPHA_WORD.findall(clause)
             low = [w.lower() for w in toks]
-            content = [(i, _stem(w)) for i, w in enumerate(low)
-                       if len(w) >= 3 and w not in stop and not _is_negator(w)]
+            content = _content(low)
             stems = frozenset(st for _i, st in content)
             if not stems:
                 continue
             at = next((i for i, w in enumerate(low) if w in _UNIVERSAL_SAID
                        and not (w == "all" and i and low[i - 1] == "at" and i > 1 and _is_negator(low[i - 2]))), None)
             shown = " ".join(toks if at is None else toks[max(0, at - 4):at + 7])
-            said = _Said(stems, shown, narrow)
+            said = _Said(stems, shown, narrow, no, low)
             negated = any(_is_negator(w) for w in (low if at is None else low[:at]))
             if at is not None and not negated:
                 said.order = tuple(st for i, st in content if i > at)
@@ -3719,7 +3739,7 @@ def _universals(text):
             # The negator reaches the universal over helper words alone ("does not yet always",
             # "is not in all"); in "does not cover all plans" it negates "cover".
             j = at - 1
-            while j > 0 and not _is_negator(low[j]) and (low[j] in NEG_SKIP or low[j] in stop):
+            while j > 0 and not _is_negator(low[j]) and low[j] in _HEDGE_STOP:
                 j -= 1
             if low[j] == "not" or low[j] == "cannot" or low[j].replace("\u2019", "'").endswith("n't"):
                 hedged.append(said)
@@ -3742,39 +3762,136 @@ def _likeness(x, y):
     return len(x.stems & y.stems) / len(x.stems | y.stems)
 
 
+def _taken_back(text, claim):
+    """True where text takes part of a claim back in its own sentence or the next one: "All plans
+    include SSO, but Free does not.", "Plans include SSO. The Free plan is the exception."."""
+    sents = _sentences(text)
+    for no in (claim.sent, claim.sent + 1):
+        low = sents[no][2] if no < len(sents) else ()
+        if any(w in _TAKES_BACK or _is_negator(w) for w in low):
+            stems = {st for _i, st in _content(low)}
+            if no == claim.sent or len(stems) < 3 or stems & claim.stems:
+                return True
+    return False
+
+
+def _bare_claims(text):
+    """The clauses that state something with no "all", "some", "not" or condition near them ("Plans
+    include SSO"), each a sentence's own claim: not a label, a cell, a question, or a clause a
+    phrase next to it limits ("On Enterprise, plans include SSO")."""
+    out, last = [], ""
+    for no, (sent, end, words) in enumerate(_sentences(text)):
+        led, last = last == ":", end
+        if led or end in ("?", ":", "|") or words[0] in _LIMITS \
+                or any(w in _UNIVERSAL_SAID or w in _TAKES_BACK or _is_negator(w) for w in words):
+            continue
+        cuts = list(_CLAIM_SPLIT.finditer(sent))
+        starts = [0] + [m.end() for m in cuts]
+        for i, start in enumerate(starts):
+            toks = _ALPHA_WORD.findall(sent[start:cuts[i].start()] if i < len(cuts) else sent[start:])
+            low = [w.lower() for w in toks]
+            stems = frozenset(st for _i, st in _content(low))
+            if len(stems) < 2:
+                continue
+            if i < len(cuts):
+                after = _ALPHA_WORD.search(sent, starts[i + 1])
+                if cuts[i].group(0) in ("(", "[") or after and after.group(0).lower() in _LIMITS:
+                    continue
+            out.append(_Said(stems, " ".join(toks[:7]), (), no, low))
+    return out
+
+
+def _says_bare(h, c):
+    """True when the bare claim c is the hedged claim h with its "not all", "not every" or "not
+    always" cut: the same words, the same subject first, and no word h does not have."""
+    if not c.stems <= h.stems or h.stems - c.stems - _TIME_FILLER:
+        return False
+    hc, cc = _content(h.low), _content(c.low)
+    (hi, hst), (ci, cst) = hc[0], cc[0]
+    if hst != cst or any(w not in h.low and w not in _BARE_INERT for i, w in enumerate(c.low)
+                         if i not in {j for j, _s in cc}):
+        return False
+    # "Not every team" cut is "Teams"; "Team needs SSO" may be a plan of that name.
+    return "every" not in h.low[:hi] or (c.low[ci] != h.low[hi] and c.low[ci].endswith("s"))
+
+
+def _by_stem(claims):
+    by = {}
+    for c in claims:
+        for st in c.stems:
+            by.setdefault(st, []).append(c)
+    return by
+
+
+def _near(claim, by):
+    """The claims that share its rarest words first."""
+    out = {}
+    for st in sorted(claim.stems, key=lambda s: (len(by.get(s, ())), s)):
+        for c in by.get(st, ())[:_FLIP_SCANNED]:
+            out.setdefault(id(c), c)
+        if len(out) >= _FLIP_SCANNED:
+            break
+    return list(out.values())
+
+
+def _turned(hedged, stated, kept, old, same_claim):
+    """[(hedge, claim)]: each hedge with the universal claim that says it without its "not". kept:
+    the other text's own hedges; old: the universal claims the hedge's text states too."""
+    by_stated, by_kept, by_old = _by_stem(stated), _by_stem(kept), _by_stem(old)
+    out, used = [], set()
+    for h in hedged:
+        cands = [(_likeness(h, s), -i, s) for i, s in enumerate(_near(h, by_stated))
+                 if id(s) not in used and same_claim(h, s)]
+        if not cands:
+            continue
+        like, _i, s = max(cands, key=lambda c: c[:2])
+        if any(_likeness(h, k) >= like for k in _near(h, by_kept)) or \
+                any(_likeness(s, o) > like for o in _near(s, by_old)):
+            continue
+        used.add(id(s))
+        out.append((h, s))
+    return out
+
+
+def _which(s, both):
+    """The words of a universal claim that say which things it is about, up to the second word the
+    two claims share: "Enterprise" in "All Enterprise plans include SSO"."""
+    seen, which = 0, set()
+    for st in s.order:
+        seen += st in both
+        if seen > 1:
+            break
+        which.add(st)
+    return which
+
+
+def _words_of(text):
+    return {_stem(w) for w in _ALPHA_WORD.findall(text)}
+
+
 def _universal_flips(before, after):
-    """[(stem, msg, line text)] for each "not all", "not every" or "not always" of BEFORE that AFTER
-    says without its "not". One said as a part ("only some plans"), narrowed ("all plans except
-    Free", "all Enterprise plans" where BEFORE names Enterprise) or left out is none."""
-    if before == after or not _HEDGED.search(before.replace("\n", " ")):
+    """[(stem, msg, words of AFTER, kind)] for each "not all", "not every" or "not always" of BEFORE
+    that AFTER says without its "not" or with the hedge cut whole ("dropped"), and each one AFTER
+    makes of a claim BEFORE states of all ("added"). One said as a part ("only some plans"),
+    narrowed ("all plans except Free", "all Enterprise plans" where BEFORE names Enterprise) or left
+    out is none."""
+    if before == after:
+        return []
+    return _hedges_lost(before, after) + _hedges_added(before, after)
+
+
+def _hedges_lost(before, after):
+    if not _HEDGED.search(before.replace("\n", " ")):
         return []
     hedged, stated_b, partial_b = _universals(before)
     if not hedged:
         return []
     _h, stated_a, partial_a = _universals(after)
     hedged = _fresh(hedged, partial_a)
-    stated = _fresh(stated_a, stated_b)
-    if not hedged or not stated:
+    if not hedged:
         return []
-    kept = _fresh(partial_a, partial_b)
-    words_b = {_stem(w) for w in _ALPHA_WORD.findall(before)}
-
-    def index(claims):
-        by = {}
-        for c in claims:
-            for st in c.stems:
-                by.setdefault(st, []).append(c)
-        return by
-
-    def near(claim, by):
-        # The claims that share its rarest words first.
-        out = {}
-        for st in sorted(claim.stems, key=lambda s: (len(by.get(s, ())), s)):
-            for c in by.get(st, ())[:_FLIP_SCANNED]:
-                out.setdefault(id(c), c)
-            if len(out) >= _FLIP_SCANNED:
-                break
-        return list(out.values())
+    stated, kept = _fresh(stated_a, stated_b), _fresh(partial_a, partial_b)
+    words_b = _words_of(before)
 
     def same_claim(h, s):
         both = h.stems & s.stems
@@ -3783,30 +3900,47 @@ def _universal_flips(before, after):
         extra = s.stems - h.stems
         if extra and not s.stems >= h.stems and (2 * len(both) < min(len(h.stems), len(s.stems)) or extra <= words_b):
             return False        # another thing BEFORE speaks of
-        # "All Enterprise plans include SSO": the words that say which plans, up to the second word
-        # the two share.
-        seen, which = 0, set()
-        for st in s.order:
-            seen += st in both
-            if seen > 1:
-                break
-            which.add(st)
-        return not (which - h.stems) & words_b
+        return not (_which(s, both) - h.stems) & words_b
 
-    by_stated, by_kept, by_old = index(stated), index(kept), index(stated_b)
-    out, used = [], set()
-    for h in hedged:
-        cands = [(_likeness(h, s), -i, s) for i, s in enumerate(near(h, by_stated))
-                 if id(s) not in used and same_claim(h, s)]
-        if not cands:
+    turned = _turned(hedged, stated, kept, stated_b, same_claim)
+    out = [(s.shown.lower(), f"{h.shown} -> {s.shown} (the negation was dropped)", s.shown, "dropped")
+           for h, s in turned]
+    # "Not all plans include SSO" said as "Plans include SSO".
+    done = {id(h) for h, _s in turned}
+    hedged = [h for h in hedged if id(h) not in done]
+    bare = _by_stem(_fresh(_bare_claims(after), _bare_claims(before))) if hedged else {}
+    by_kept, used = _by_stem(kept) if bare else {}, set()
+    for h in hedged if bare else ():
+        c = next((c for c in _near(h, bare) if id(c) not in used and _says_bare(h, c)), None)
+        if c is None or _taken_back(after, c) or any(len(h.stems & k.stems) > 1 for k in _near(h, by_kept)):
             continue
-        like, _i, s = max(cands, key=lambda c: c[:2])
-        if any(_likeness(h, k) >= like for k in near(h, by_kept)) or \
-                any(_likeness(s, o) > like for o in near(s, by_old)):
-            continue
-        used.add(id(s))
-        out.append((s.shown.lower(), f"{h.shown} -> {s.shown} (the negation was dropped)", s.shown))
+        used.add(id(c))
+        out.append((c.shown.lower(), f"{h.shown} -> {c.shown} (the hedge was cut)", c.shown, "dropped"))
     return out
+
+
+def _hedges_added(before, after):
+    if not _HEDGED.search(after.replace("\n", " ")):
+        return []
+    hedged, stated_a, partial_a = _universals(after)
+    if not hedged:
+        return []
+    _h, stated_b, partial_b = _universals(before)
+    hedged, stated = _fresh(hedged, partial_b), _fresh(stated_b, stated_a)
+    if not hedged or not stated:
+        return []
+    words_b = _words_of(before)
+
+    def same_claim(h, s):
+        both = h.stems & s.stems
+        # Half the words shared, no word of the hedge that BEFORE says of something else, and no
+        # part the claim was limited to: "All Enterprise plans" may be said as "not all plans".
+        return (len(both) >= min(2, len(h.stems)) and 2 * len(both) >= len(h.stems | s.stems)
+                and not s.narrow and not (h.stems - s.stems) & words_b and not _which(s, both) - h.stems
+                and not _taken_back(before, s))
+
+    return [(re.sub(r"^not ", "", h.shown.lower()), f"{s.shown} -> {h.shown} (a negation was added)", h.shown, "added")
+            for h, s in _turned(hedged, stated, _fresh(partial_b, partial_a), stated_a, same_claim)]
 
 
 _NO_LONGER = re.compile(r"(?i)\bno[ \t]+longer[ \t]+((?:[A-Za-z]+[ \t]+){0,2}?)([A-Za-z]{3,})")
@@ -3884,7 +4018,7 @@ def _negation_flips(before, after, kinds=False, need=None):
                 msg = (f"{phrase} -> the negation \"{word}\" was dropped" if kind == "dropped"
                        else f"{phrase} (a negation was added)")
                 out.append((_subject_key(word), msg, kind))
-    out += [(stem, msg, "dropped") for stem, msg, _s in _universal_flips(raw_b, raw_a)]
+    out += [(stem, msg, kind) for stem, msg, _s, kind in _universal_flips(raw_b, raw_a)]
     return out if kinds else [(s, m) for s, m, _k in out]
 
 
@@ -5363,8 +5497,8 @@ def _added_negations(rewrite, srcs, lines, allow, new):
         if not need[stem] & (seen | answered) and not negation_waived(stem, allow, need):
             _neg_new(new, no, msg, lines[no - 1] if 0 < no <= len(lines) else "", stem, need)
             seen.add(stem)
-    # "Not all plans" in the sources said as "all plans".
-    for stem, msg, shown in _universal_flips(srcs.raw, raw_rewrite):
+    # "Not all plans" in the sources said as "all plans" or "plans", and "all plans" as "not all".
+    for stem, msg, shown, _kind in _universal_flips(srcs.raw, raw_rewrite):
         if not negation_waived(stem, allow, need):
             m = re.search(r"\W+".join(map(re.escape, shown.split())), raw_rewrite)
             no = raw_rewrite.count("\n", 0, m.start()) + 1 if m else 1
