@@ -5,6 +5,7 @@
 - A "not" added to "all", "every" or "always" is refused: "All plans include SSO" turned into "Not all plans include SSO"
 - A hedge cut whole is refused: "Not all plans include SSO" turned into "Plans include SSO". "Only some plans", "most plans" and "all plans except Free" still pass, and each refusal prints its own `--allow-drop` flag
 - The `/deslop` skill and the `auto` hook no longer hold back a warning to keep the reply to one line: a fact check that did not run, or a point that was dropped, gets a line of its own under the text
+- Number checks end a sentence the way they did before 0.3.2: a list mark such as "3." at a line end is no longer a lost number, and an invented count is no longer passed because the source has a date with that number
 - Speed tests: a slow machine no longer fails them, a step slower than linear still does
 
 ## 0.3.2 (2026-12-22)
