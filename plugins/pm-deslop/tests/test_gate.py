@@ -725,7 +725,7 @@ class SameDecision(NeedsBash, T.TempDir, unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
         self.assertFalse(marker.exists(), r.stderr)
         self.assertIn('"deny"', r.stdout, r.stderr)
-        kept = cache.read_text(encoding="utf-8").strip()
+        kept = cache.read_text(encoding="utf-8").splitlines()[0]
         self.assertRegex(pathlib.Path(kept.replace("\\", "/")).name.lower(), r"^python(3(\.\d+)?)?(\.exe)?$")
 
 

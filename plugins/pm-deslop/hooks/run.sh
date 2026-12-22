@@ -93,7 +93,7 @@ esac
 # with no tool name to read. Every "tool_name" in the payload is read, so a nested one cannot hide
 # the real one. This test only ever lets more through than the gate denies; tests/test_gate.py
 # holds it to that.
-SEND_TOOLS_DEFAULT='(?i)^mcp__(?!(?:.*__)?(?:[a-z0-9]+[_-])?(?:get|list|read|search|fetch|find|query)[_-]).*(send|post|reply|publish|comment|message|forward|canvas)'
+SEND_TOOLS_DEFAULT='(?i)^mcp__(?!.*__(?:(?!(?:send|post|reply|publish|forward|create|add|update|edit|draft|schedule)[_-])[a-z0-9]+[_-])?(?:get|list|read|search|fetch|find|query)(?:[_-](?!.*__)|$)).*(send|post(?!gres|hog|man)|reply|publish|comment|message|forward|canvas)'
 if [ "$EVENT" = pre ]; then
   # The hook JSON, read once with a builtin that reads in blocks: "read -N" (a subshell such as
   # $(cat) costs about 15 ms on Git Bash, "read -d ''" reads a pipe a byte at a time, and
@@ -139,43 +139,55 @@ HERE="${SELF%/*}"
 [ "$HERE" = "$SELF" ] && HERE=.
 ROOT="${CLAUDE_PLUGIN_ROOT:-$HERE/..}"
 
-# A Python 3. On Windows, python3 and python on PATH are often Microsoft Store placeholders under
-# WindowsApps that print "Python was not found" after a slow start, so those are skipped and the
-# py launcher is used. deslop.py itself says so when the Python is older than 3.10.
+# A Python 3.10 or later. An older python3 often stands first on PATH (macOS ships 3.9), and deslop.py
+# does nothing on it, so each one is asked for its version until one is new enough. On Windows,
+# python3 and python under WindowsApps are often Microsoft Store placeholders that print "Python was
+# not found" after a slow start, so those are asked last, after the py launcher.
+# Asking takes a Python start of its own, so the answer is kept in <store>/python-path, when the
+# store folder exists: the path, then "ok". The kept path is run only when it names a Python
+# executable that is there; else the search runs again.
 PY=()
-for c in python3 python; do
-  hash "$c" 2>/dev/null || continue
-  if [ -n "$B4" ]; then
-    p="${BASH_CMDS[$c]}"     # the path, read without starting a subshell
-  else
-    p=$(type -P "$c")
-  fi
-  case "$p" in *[Ww]indows[Aa]pps*) continue ;; esac
-  PY=("$p"); break
-done
 py_ok() {  # $1 is a file named python, python3 or python3.N, with .exe or not
   [ -n "$1" ] && [ -f "$1" ] || return 1
   local b="${1//\\//}" re='^[Pp][Yy][Tt][Hh][Oo][Nn](3(\.[0-9]+)?)?(\.[Ee][Xx][Ee])?$'
   b="${b##*/}"
   [[ "$b" =~ $re ]]
 }
-if [ ${#PY[@]} -eq 0 ] && command -v py >/dev/null 2>&1; then
-  # The py launcher adds a start of its own (about 10 ms) to every hook, so the Python it picks is
-  # asked for once and its path kept in <store>/python-path, when the store folder exists. The
-  # kept path is run only when it names a Python executable that is there; else it is asked again.
-  cache=""
-  [ -n "$STORE" ] && [ -d "$STORE" ] && cache="$STORE/python-path"
-  pyexe=""
-  [ -n "$cache" ] && [ -f "$cache" ] && IFS= read -r pyexe <"$cache"
-  if ! py_ok "$pyexe"; then
-    pyexe=$(py -3 -c 'import sys; print(sys.executable)' 2>/dev/null)
-    pyexe="${pyexe%$'\r'}"
-    py_ok "$pyexe" && [ -n "$cache" ] && { printf '%s\n' "$pyexe" >"$cache"; } 2>/dev/null
+new_enough() {  # the command given is a Python 3.10 or later
+  "$@" -I -S -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1 </dev/null
+}
+cache="" kept="" mark=""
+[ -n "$STORE" ] && [ -d "$STORE" ] && cache="$STORE/python-path"
+[ -n "$cache" ] && [ -f "$cache" ] && { IFS= read -r kept; IFS= read -r mark; } <"$cache"
+if [ "$mark" = ok ] && py_ok "$kept"; then
+  PY=("$kept")
+else
+  old="" apps=()
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    case "$p" in *[Ww]indows[Aa]pps*) apps+=("$p"); continue ;; esac
+    if new_enough "$p"; then PY=("$p"); break; fi
+    [ -n "$old" ] || old="$p"
+  done <<<"$(type -aP python3; type -aP python)"
+  if [ ${#PY[@]} -eq 0 ] && command -v py >/dev/null 2>&1 && new_enough py -3; then
+    # The py launcher adds a start of its own (about 10 ms), so the Python it picks is run directly.
+    p=$(py -3 -c 'import sys; print(sys.executable)' 2>/dev/null)
+    p="${p%$'\r'}"
+    if py_ok "$p"; then PY=("$p"); else PY=(py -3); fi
   fi
-  if py_ok "$pyexe"; then PY=("$pyexe"); else PY=(py -3); fi
+  if [ ${#PY[@]} -eq 0 ] && [ ${#apps[@]} -gt 0 ]; then
+    for p in "${apps[@]}"; do
+      if new_enough "$p"; then PY=("$p"); break; fi
+    done
+  fi
+  if [ ${#PY[@]} -eq 1 ]; then
+    [ -n "$cache" ] && py_ok "${PY[0]}" && { printf '%s\nok\n' "${PY[0]}" >"$cache"; } 2>/dev/null
+  elif [ ${#PY[@]} -eq 0 ] && [ -n "$old" ]; then
+    PY=("$old")     # deslop.py itself says that this Python is too old
+  fi
 fi
 if [ ${#PY[@]} -eq 0 ]; then
-  echo "deslop: no Python 3 on PATH; the hook did nothing" >&2
+  echo "deslop: no Python 3.10 or later on PATH; the hook did nothing" >&2
   exit 0
 fi
 # -S: deslop needs no site packages, and skipping them saves a few ms a start. pre hands on the

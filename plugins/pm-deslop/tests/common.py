@@ -26,7 +26,7 @@ def home_env(home):
     return {"HOME": str(home), "USERPROFILE": str(home), "DESLOP_HOME": str(pathlib.Path(home) / ".deslop")}
 
 
-for _k in [k for k in os.environ if k.startswith("CLAUDE_PLUGIN_OPTION_") or k in ("DESLOP_CONFIG", "DESLOP_GATE_OFF")]:
+for _k in [k for k in os.environ if k.startswith("CLAUDE_PLUGIN_OPTION_") or k in ("DESLOP_CONFIG", "DESLOP_GATE_OFF", "DESLOP_AUTO_OFF")]:
     del os.environ[_k]
 os.environ.update(home_env(FAKE_HOME))
 ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
