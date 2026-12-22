@@ -64,14 +64,11 @@ class Copies(GateOn, T.TempDir, unittest.TestCase):
                     'git commit -m "costs $(5"', 'echo "\\$(cat un.md)" | clip')
 
     def test_an_unclosed_substitution_is_read_fast(self):
-        import time  # noqa: PLC0415
-        for cmd in ('echo "' + "$(" * 20000 + '" | clip', 'echo "' + "$(a " * 20000, "a\n" * 50000 + "clip",
-                    "(" * 20000 + "clip", "clip <<A\n" + "$(" * 20000 + "\nA", "a | \n" * 5000 + "clip",
-                    "powershell " + "-a b " * 5000 + "| clip", "A=b " * 5000 + "clip",
-                    "{ " * 20000 + "clip x"):
-            t = time.perf_counter()
-            self.why(cmd)
-            self.assertLess(time.perf_counter() - t, 5, cmd[:30])
+        for head, unit, count, tail in (
+                ('echo "', "$(", 20000, '" | clip'), ('echo "', "$(a ", 20000, ""), ("", "a\n", 50000, "clip"),
+                ("", "(", 20000, "clip"), ("clip <<A\n", "$(", 20000, "\nA"), ("", "a | \n", 5000, "clip"),
+                ("powershell ", "-a b ", 5000, "| clip"), ("", "A=b ", 5000, "clip"), ("", "{ ", 20000, "clip x")):
+            T.assert_fast(self, lambda n: self.why(head + unit * n + tail), count, 5, head + unit)
 
     def test_a_nested_shell_with_flags_or_piped_text(self):
         for f, check in (("un.md", self.held), ("ok.md", self.passes)):

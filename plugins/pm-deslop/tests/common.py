@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
@@ -57,6 +58,38 @@ def sample(items, keep=6):
     step = len(items) / (keep - 1)
     picks = sorted({min(len(items) - 1, round(i * step)) for i in range(keep)})
     return [items[i] for i in picks]
+
+
+GROWTH = 1.5        # time per unit of input at full size over half size: linear is 1, quadratic is 2
+HOPELESS = 5        # times the limit: over this no second try is worth its time
+
+
+def assert_fast(case, work, size, limit, label="", clock=time.perf_counter):
+    """work(size) ends within limit seconds, or this machine is slow and work is still linear.
+
+    A miss gets a second try, and the best one counts. When both miss, work runs at half the size: a
+    slow machine takes the same time per unit there, a quadratic step half of it. Every try has a
+    size of its own, so no cache answers it: work must build its input from the size."""
+    def took(n):
+        t = clock()
+        work(n)
+        return clock() - t
+
+    first = took(size)
+    if first <= limit:
+        return
+    if first > limit * HOPELESS:
+        case.fail(f"{label}: {first:.2f} s, over {HOPELESS} times the {limit} s limit")
+    again = size - max(1, size // 100)
+    second = took(again)
+    if second <= limit:
+        return
+    half = size // 2
+    less = half - max(1, half // 100)
+    growth = min(first / size, second / again) / max(min(took(half) / half, took(less) / less), 1e-12)
+    if growth > GROWTH:
+        case.fail(f"{label}: {min(first, second):.2f} s, over the {limit} s limit twice, and {growth:.2f} times the "
+                  "time per unit at half the size: slower than linear")
 
 
 class _Done:

@@ -181,13 +181,12 @@ class Swaps(unittest.TestCase):
         self.assertEqual([x for x in lines if x.startswith("LOST")], ["LOST id (1):"])
 
     def test_200kb_fact_checks_are_fast(self):
-        import time  # noqa: PLC0415
-        text = "Northwind Labs moved 1,200 rows for Acme on 2026-03-01 and did not stop. " * 2800
-        t = time.perf_counter()
-        F.verify(text, text[: len(text) // 2])
-        F.added(text, F.Sources([text]))
-        F.added("Aa Bb 1 " * 25000, F.Sources(["x"]))
-        self.assertLess(time.perf_counter() - t, 10.0)
+        def work(n):
+            text = "Northwind Labs moved 1,200 rows for Acme on 2026-03-01 and did not stop. " * n
+            F.verify(text, text[: len(text) // 2])
+            F.added(text, F.Sources([text]))
+            F.added("Aa Bb 1 " * (n * 25000 // 2800), F.Sources(["x"]))
+        T.assert_fast(self, work, 2800, 10.0, "fact checks")
 
 
 def lost(before, after, **kw):
@@ -939,29 +938,29 @@ class Speed(unittest.TestCase):
     """verify, added and fix on 200 KB inputs of the shapes that used to be quadratic. This guards
     against a quadratic step, which takes minutes on these inputs, not against a slow machine: the
     four steps of the slowest shape take about 4 s on an idle desktop, and the budget is 30 s a
-    shape, over seven times that, so a shared CI runner under load does not fail it."""
+    shape, over seven times that. A miss is measured again (common.assert_fast)."""
     BUDGET = 30.0
 
     def test_200kb_shapes(self):
-        import time  # noqa: PLC0415
-        n = 200_000
         shapes = {
-            "one long token": "a" * n, "digits": "1" * n, "dots": "." * n, "dotted digits": "1." * (n // 2),
-            "slashes": "a/" * (n // 2), "WordWord": "Word" * (n // 4), "commas": "1," * (n // 2),
-            "numbers with nouns": " ".join(f"{i * 7919 % 100000} rows" for i in range(n // 11)),
-            "dashes": "a\u2014" * (n // 2), "backticks": "`" + "a" * n,
-            "prose": "Northwind Labs moved 1,200 rows for Acme on 2026-03-01 and did not stop. " * (n // 75),
-            "versions and dates": "Release v6.4.2 or later ships from March 3 to March 10, billed annually. " * (n // 75),
+            "one long token": lambda n: "a" * n, "digits": lambda n: "1" * n, "dots": lambda n: "." * n,
+            "dotted digits": lambda n: "1." * (n // 2), "slashes": lambda n: "a/" * (n // 2),
+            "WordWord": lambda n: "Word" * (n // 4), "commas": lambda n: "1," * (n // 2),
+            "numbers with nouns": lambda n: " ".join(f"{i * 7919 % 100000} rows" for i in range(n // 11)),
+            "dashes": lambda n: "a\u2014" * (n // 2), "backticks": lambda n: "`" + "a" * n,
+            "prose": lambda n: "Northwind Labs moved 1,200 rows for Acme on 2026-03-01 and did not stop. " * (n // 75),
+            "versions and dates": lambda n: "Release v6.4.2 or later ships from March 3 to March 10, billed annually. " * (n // 75),
         }
         # Every shape in the full run (DESLOP_FULL_TESTS=1); a spread of them by default.
-        for name, text in T.sample(shapes.items(), 3):
-            with self.subTest(shape=name):
-                t = time.perf_counter()
+        for name, make in T.sample(shapes.items(), 3):
+            def work(n, make=make):
+                text = make(n)
                 F.verify(text, text)
                 F.verify(text, text[: len(text) // 2])
                 F.added(text, F.Sources([text]))
                 L.fix(text)
-                self.assertLess(time.perf_counter() - t, self.BUDGET)
+            with self.subTest(shape=name):
+                T.assert_fast(self, work, 200_000, self.BUDGET, name)
 
 
 SETS = [{"canonical": "Billing Service", "aliases": ["payments backend", "BS"], "case_sensitive": True,

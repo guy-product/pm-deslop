@@ -658,27 +658,26 @@ class AiText(unittest.TestCase):
 
 class Speed(unittest.TestCase):
     """A 200 KB input must lint in well under 2 seconds. Each pattern here used to be quadratic.
-    The bound is generous so a slow CI machine does not fail it; a quadratic regex takes minutes."""
+    A quadratic regex takes minutes; a miss is measured again (common.assert_fast), so a slow machine
+    does not fail it."""
     BOUND = 6.0
 
     def test_200kb_inputs_lint_and_fix_fast(self):
-        import time  # noqa: PLC0415
         n = 200_000
-        cases = {"spaces": " " * n, "tabs": "\t" * n, "letters": "a" * n, "words": "word " * (n // 5),
-                 "stops": "A. " * (n // 3), "em dashes": "—" * n, "lines": "\n" * n,
-                 "prose": ("The export runs nightly and writes 12,400 rows. " * (n // 48))}
+        cases = {"spaces": (" ", n), "tabs": ("\t", n), "letters": ("a", n), "words": ("word ", n // 5),
+                 "stops": ("A. ", n // 3), "em dashes": ("\u2014", n), "lines": ("\n", n),
+                 "prose": ("The export runs nightly and writes 12,400 rows. ", n // 48)}
+
+        def lint_and_fix(text):
+            L.lint(text)
+            L.fix(text)
         # Every input in the full run (DESLOP_FULL_TESTS=1); a spread of them by default.
-        for name, text in T.sample(cases.items(), 3):
+        for name, (unit, count) in T.sample(cases.items(), 3):
             with self.subTest(input=name):
-                t = time.perf_counter()
-                L.lint(text)
-                L.fix(text)
-                self.assertLess(time.perf_counter() - t, self.BOUND)
-        for name, text in T.sample({"tags": "<" * n, "comments": "<!--" * (n // 4)}.items(), 1):
+                T.assert_fast(self, lambda k: lint_and_fix(unit * k), count, self.BOUND, name)
+        for name, (unit, count) in T.sample({"tags": ("<", n), "comments": ("<!--", n // 4)}.items(), 1):
             with self.subTest(input=name):
-                t = time.perf_counter()
-                L.lint(text, "html")
-                self.assertLess(time.perf_counter() - t, self.BOUND)
+                T.assert_fast(self, lambda k: L.lint(unit * k, "html"), count, self.BOUND, name)
 
 
 class NotXItsY(unittest.TestCase):
