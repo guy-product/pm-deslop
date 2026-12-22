@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import bisect
 import datetime as dt
+import functools
+import glob
 import json
 import math
 import os
@@ -46,10 +48,19 @@ WORD = re.compile(r"[^\s\x00]+")
 # an offset in the source. A masked character is NUL: not a word character and not whitespace,
 # so a pattern can neither match inside masked text nor eat across it.
 
-FENCE = re.compile(r"^\s*(```|~~~)")
-FRONT = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
-CODE_SPAN = re.compile(r"`[^`\n]*`")
-LINK_TARGET = re.compile(r"(?<=\])\([^)\s]*\)")
+# A byte order mark before the first line hides neither front matter nor a fence. A backtick fence
+# has no backtick after its opening run ("```x``` y" is inline code).
+FENCE = re.compile(r"^\ufeff?\s*(`{3,}(?=[^`]*$)|~{3,})[ \t]*(\S?)")
+FRONT = re.compile(r"\A\ufeff?---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
+# A code span closes on a run of as many backticks as opened it, and may wrap over a line end, but
+# not into the next block.
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:[^\n]|\n(?![ \t\x00]*(?:\n|\Z)|[ \t]*(?:[*+-][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|>|\||```|~~~)))*?"
+                       r"(?<!`)\1(?!`)")
+# The target in "](...)", with spaces, a title or one level of brackets in it, or in <...>; and the
+# target of a reference definition ("[g]: ./notes/a.md"), a footnote ("[^1]: ...") aside.
+LINK_TARGET = re.compile(r"(?<=\])\((?:[ \t]*<[^<>\n]*>[^()\n]*|[^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)")
+LINK_DEF = re.compile(r"(?m)^[ \t]{0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<target><[^<>\n]*>|\S+)"
+                      r"(?=[ \t]*(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\))?[ \t]*$)")
 # A sentence stop after a link is the sentence's, not the link's: leave it visible so the next
 # sentence still starts where a rule expects.
 URL = re.compile(r"https?://[^\s)>\]]*[^\s)>\].,;:!?]")
@@ -57,6 +68,12 @@ QUOTE_LINE = re.compile(r"(?m)^[ \t]*>.*$")
 QUOTED = re.compile(r'"(?P<q>[^"\n]+)"|“(?P<c>[^“”\n]+)”')
 # An unclosed comment or script runs to the end of the text, as in a browser; a tag stops at the
 # next "<". Both keep a run of "<" or "<!--" linear instead of quadratic.
+HTML_SCRIPT = re.compile(r"(?is)<(script|style)\b.*?(?:</\1>|\Z)|<!--.*?(?:-->|\Z)")
+# Code and quoted blocks hold somebody's example or words. One with no closing tag is left visible, and a
+# block never runs over another opening tag of its kind, which also takes nested ones inside out.
+HTML_CODE = re.compile(r"(?is)<(code|pre)(?=[\s>])[^<>]*>(?:(?!<\1[\s>]).)*?</\1\s*>")
+HTML_QUOTE = re.compile(r"(?is)<(blockquote)(?=[\s>])[^<>]*>(?:(?!<\1[\s>]).)*?</\1\s*>")
+HTML_QUOTE_DEPTH = 30
 HTML_DROP = re.compile(r"(?is)<(script|style)\b.*?(?:</\1>|\Z)|<!--.*?(?:-->|\Z)|<[^<>]+>|&[a-z#0-9]+;")
 
 
@@ -79,14 +96,36 @@ def _mask_quoted(text):
 
 def fence_lines(text):
     """1-based line numbers inside fenced code, the fence lines included."""
-    inside, out = False, set()
+    mark, out = "", set()
     for n, line in enumerate(text.split("\n"), 1):
-        if FENCE.match(line):
+        m = FENCE.match(line)
+        if mark:
             out.add(n)
-            inside = not inside
-        elif inside:
+            # Only a bare run of the same character, at least as long as the opening one, closes it.
+            if m and not m.group(2) and m.group(1).startswith(mark):
+                mark = ""
+        elif m:
             out.add(n)
+            mark = m.group(1)
     return out
+
+
+def _mask_link_defs(text):
+    def one(m):
+        a, b = m.start("target") - m.start(), m.end("target") - m.start()
+        return m.group(0)[:a] + _blank(m.group("target")) + m.group(0)[b:]
+    return LINK_DEF.sub(one, text)
+
+
+def _mask_html_blocks(text, raw):
+    """Blank <code> and <pre>, and <blockquote> unless raw, innermost first."""
+    text = _sub_mask(HTML_CODE, _sub_mask(HTML_SCRIPT, text))
+    for _depth in range(0 if raw else HTML_QUOTE_DEPTH):
+        out = _sub_mask(HTML_QUOTE, text)
+        if out == text:
+            break
+        text = out
+    return text
 
 
 def fold_apostrophes(text):
@@ -104,6 +143,7 @@ def mask(text, fmt="md", raw=False):
     """Blank everything a rule must not see. raw=True keeps URLs, quotes and blockquotes visible."""
     if fmt == "html":
         keep = re.compile(r"&(?:mdash|#8212);")
+        text = _mask_html_blocks(text, raw)
         text = HTML_DROP.sub(lambda m: m.group(0) if keep.fullmatch(m.group(0)) else _blank(m.group(0)), text)
     else:
         fm = FRONT.match(text)
@@ -116,7 +156,8 @@ def mask(text, fmt="md", raw=False):
     if raw:
         # Inline code is still somebody's example, not the text's own words.
         return _sub_mask(CODE_SPAN, text)
-    for rx in (CODE_SPAN, LINK_TARGET, URL, QUOTE_LINE):
+    text = _mask_link_defs(_sub_mask(CODE_SPAN, text))
+    for rx in (LINK_TARGET, URL, QUOTE_LINE):
         text = _sub_mask(rx, text)
     return _mask_quoted(text)
 
@@ -222,9 +263,26 @@ def phrase_rx(terms):
     return re.compile(r"(?<![\w-])(?:" + body + r")(?![\w-])", re.I)
 
 
+# "have the ability to" is a full verb only when nothing before it in the sentence asks for the bare
+# form: "will have the ability to" is "will be able to", never "will can".
+_BARE_FORM = re.compile(r"(?i)(?<![\w-])(?:to|not|will|would|shall|should|can|cannot|could|may|might|must|do|does|did|"
+                        r"let|lets|let's|make|makes|help|helps|than|\w+(?:n't|'ll|'d))(?![\w-])")
+_CLAUSE_START = re.compile(r"[.!?;:](?=\s)|\n(?=[ \t]*(?:\n|[*+-][ \t]|\d+[.)][ \t]|#|\|))")
+
+
+def _needs_bare_form(m):
+    if m.group(0).split()[0].lower() != "have":
+        return False
+    before = m.string[max(0, m.start() - SENTENCE_WINDOW):m.start()]
+    edge = max((x.end() for x in _CLAUSE_START.finditer(before)), default=0)
+    return _BARE_FORM.search(before, edge) is not None
+
+
 def _table_fix(table):
     def fix(m):
         sug = table.get(_norm_key(m.group(0)), "")
+        if sug == "=can" and _needs_bare_form(m):
+            return None
         return _case_like(m.group(0), sug[1:]) if sug.startswith("=") else None
     return fix
 
@@ -232,6 +290,8 @@ def _table_fix(table):
 def _table_sug(table):
     def sug(m):
         s = table.get(_norm_key(m.group(0)), "")
+        if s == "=can" and _needs_bare_form(m):
+            return "be able to, or cannot"
         return s[1:] if s.startswith("=") else s
     return sug
 
@@ -266,6 +326,14 @@ _AUX = {"is", "are", "was", "were", "will", "would", "can", "could", "should", "
 _NOUN_LEAD = {"the", "a", "an", "this", "these", "those", "that", "our", "your", "their", "its", "his",
               "her", "my", "some", "many", "most", "all", "each", "every", "no", "two", "three", "four",
               "five", "six", "seven", "eight", "nine", "ten"}
+# What can open a phrase that leans on the clause before it. Anything else after a lone dash may be a
+# sentence of its own ("customers noticed").
+_JOINS = {"and", "but", "or", "nor", "yet", "so"}
+_PHRASE_LEAD = {"with", "without", "in", "on", "at", "by", "for", "from", "to", "of", "as", "than", "like", "such",
+                "including", "especially", "even", "only", "just", "not", "perhaps", "maybe", "mostly", "mainly",
+                "which", "who", "whom", "whose", "where", "when", "while", "because", "since", "though",
+                "although", "if", "unless", "until", "after", "before", "during", "about", "over", "under",
+                "plus", "thanks", "due", "per", "via"}
 _RELATIVE = {"that", "which", "who", "whom", "whose", "where", "when"}
 _SENT_EDGE = re.compile(r"[.!?\n]")
 EM_DASHES = re.compile("\u2014|&mdash;|&#8212;")
@@ -275,55 +343,120 @@ SENTENCE_WINDOW = 400
 def _dash_clause(right):
     """What follows a lone dash: "clause" when it reads as a sentence of its own ("we truly
     understand", "the team is out"), "unsure" when it may be one ("two columns come back",
-    "Acme signed"), else "phrase" ("but it works", "maybe")."""
+    "Acme signed", "customers noticed"), else "phrase" ("but it works", "maybe")."""
     ws = re.findall(r"[A-Za-z][A-Za-z'’]*|\d[\d,.]*", right)[:4]
     if not ws:
         return "phrase"
     low = [w.lower().replace("’", "'") for w in ws]
-    if low[0] in _SUBJECT:
+    # "we're", "there's", "it'll" and "that's" hold their subject and their verb.
+    head, _, tail = low[0].partition("'")
+    if head in _SUBJECT or low[0] == "let's" or (tail and head in ("that", "here")):
         return "clause"
     for k in (1, 2):
         if len(low) > k and low[k] in _AUX and not (set(low[:k]) & _RELATIVE):
             return "clause"
     if low[0] in _NOUN_LEAD or ws[0][0].isdigit() or (ws[0][0].isupper() and ws[0] != "I"):
         return "unsure"
-    return "phrase"
+    if low[0] in _JOINS or len(low) == 1:
+        return "phrase"
+    if low[0] not in _PHRASE_LEAD:
+        return "unsure"
+    # "if it breaks, we roll back": the main clause comes after the comma.
+    return "unsure" if any(_dash_clause(p) == "clause" for p in re.split(r",\s", right)[1:]) else "phrase"
+
+
+_BLOCK_START = re.compile(r"[ \t\x00]*(?:\n|\Z)|[ \t]*(?:[*+-][ \t]|\d+[.)][ \t]|#|>|\|)")
+
+
+def _dash_words(s, a, b):
+    """The word on each side of the dash at a:b, "" for none."""
+    lw = _WORD_BEFORE.search(s[max(0, a - 40):a])
+    rw = _WORD_AFTER.search(s[b:b + 40])
+    return lw.group(0) if lw else "", rw.group(0) if rw else ""
+
+
+def _dash_partner(s, a, b, step):
+    """(start, end) of the next dash of the same sentence on one side of the dash at a:b, or None. A dash
+    inside a range ("9 - 17") is no partner. A line end inside a paragraph does not end the sentence."""
+    lo, hi = max(0, a - SENTENCE_WINDOW), min(len(s), b + SENTENCE_WINDOW)
+    while True:
+        if step > 0:
+            m = EM_DASHES.search(s, b, hi)
+            span = m.span() if m else None
+        else:
+            at, d = max((s.rfind(d, lo, a), d) for d in ("\u2014", "&mdash;", "&#8212;"))
+            span = (at, at + len(d)) if at >= 0 else None
+        if span is None:
+            return None
+        gap_a, gap_b = (b, span[0]) if step > 0 else (span[1], a)
+        for x in _SENT_EDGE.finditer(s, gap_a, gap_b):
+            if x.group(0) != "\n" and s[x.end():x.end() + 1].isalnum():
+                continue        # the stop in "v2.1" or "config.json"
+            if x.group(0) != "\n" or _BLOCK_START.match(s, x.end()):
+                return None
+        a, b = span
+        while a > 0 and s[a - 1] in " \t":
+            a -= 1
+        while b < len(s) and s[b] in " \t":
+            b += 1
+        left, right = _dash_words(s, a, b)
+        both = (_DIGIT.search(left) and _DIGIT.search(right)) or not (_DIGIT.search(left) or _DIGIT.search(right))
+        if not (left and right and both and _is_range(left, right)):
+            return a, b
+
+
+def _dash_text(s, a, b, paired):
+    """What the dash at s[a:b] becomes, read without its partner's fate, or None."""
+    left, right = _dash_words(s, a, b)
+    if left and right and _is_range(left, right):
+        return None
+    if not (re.match(r"[\w)\]\"'%]", s[a - 1:a] if a else "") and re.match(r"[\w(\[\"']", s[b:b + 1])):
+        return None
+    if paired:
+        return ", "
+    # The sentence after the dash, read within a bounded window: scanning to the end of the text for
+    # every dash was quadratic on a long run of dashes.
+    edge = _SENT_EDGE.search(s, b, min(len(s), b + SENTENCE_WINDOW))
+    kind = _dash_clause(s[b:edge.start() if edge else b + SENTENCE_WINDOW])
+    return {"phrase": ", ", "clause": "; "}.get(kind)
+
+
+DASH_CHAIN = 3
+
+
+@functools.lru_cache(maxsize=1024)
+def _dash_reading(s, a, b):
+    """(what the dash at a:b becomes on its own, the dash before it, the dash after it). A partner on the
+    same line makes it an aside; one on the next line does not, since plain text may break there."""
+    if _dash_text(s, a, b, True) is None:
+        return None, None, None
+    left, right = _dash_partner(s, a, b, -1), _dash_partner(s, a, b, 1)
+    paired = (left and "\n" not in s[left[1]:a]) or (right and "\n" not in s[b:right[0]])
+    return _dash_text(s, a, b, paired), left, right
 
 
 def _fix_em_dash(m):
     """A dash between two words becomes what keeps the sentence whole. Two dashes around an aside
-    in one sentence become commas. A lone dash before a clause that stands on its own ("the delay
-    - we understand") becomes a semicolon, since a comma there would splice two sentences; before
-    a phrase ("old - but it works") it becomes a comma; when it cannot tell ("partial - two
+    in one sentence become commas, both or neither. A lone dash before a clause that stands on its own
+    ("the delay - we understand") becomes a semicolon, since a comma there would splice two sentences;
+    before a phrase ("old - but it works") it becomes a comma; when it cannot tell ("partial - two
     columns come back"), it is left to you. A dash at a line edge or beside a symbol is left to
     you. An en dash, or a dash between two words that make a range ("9 - 17", "Q3 - Q4", "5% -
     10%", "Jan - Mar"), is left to you too: a comma would turn the range into a list."""
-    s = m.string
-    if "–" in m.group(0):
+    s, a, b = m.string, m.start(), m.end()
+    if "\u2013" in m.group(0):
         return None
-    before = s[m.start() - 1:m.start()] if m.start() else ""
-    after = s[m.end():m.end() + 1]
-    lw = _WORD_BEFORE.search(s[max(0, m.start() - 40):m.start()])
-    rw = _WORD_AFTER.search(s[m.end():m.end() + 40])
-    if lw and rw and _is_range(lw.group(0), rw.group(0)):
-        return None
-    if not (re.match(r"[\w)\]\"'%]", before or "") and re.match(r"[\w(\[\"']", after or "")):
-        return None
-    # The sentence around the dash, read within a bounded window: scanning from the start of the
-    # text for every dash was quadratic on a long run of dashes.
-    lo, hi = max(0, m.start() - SENTENCE_WINDOW), min(len(s), m.end() + SENTENCE_WINDOW)
-    left_edge = max((x.end() for x in _SENT_EDGE.finditer(s, lo, m.start())), default=lo)
-    right_edge = _SENT_EDGE.search(s, m.end(), hi)
-    sentence = s[left_edge:right_edge.start() if right_edge else hi]
-    # Two dashes are enough to call it an aside; stop there instead of counting every dash in
-    # the window, which made a long run of dashes slow.
-    first = EM_DASHES.search(sentence)
-    if first and EM_DASHES.search(sentence, first.end()):
-        return ", "
-    kind = _dash_clause(sentence[m.end() - left_edge:])
-    if kind == "phrase":
-        return ", "
-    return "; " if kind == "clause" else None
+    rep, *near = _dash_reading(s, a, b)
+    # A pair with one dash changed is a broken aside, so a dash that stays holds the ones beside it.
+    for side, p in enumerate(near):
+        for _step in range(DASH_CHAIN if rep else 0):
+            if p is None:
+                break
+            other = _dash_reading(s, *p)
+            if other[0] is None:
+                return None
+            p = other[1 + side]
+    return rep
 
 
 def _fix_curly(m):
@@ -375,13 +508,27 @@ def fact_tokens(span):
     return out
 
 
+# Tool names their owners write in lower case, also at the start of a sentence.
+_LOWER_NAMES = set("npm npx pnpm nvm pip pipx curl wget grep awk sed ssh scp rsync kubectl psql mysql sqlite nginx "
+                   "systemd cron jq tmux ffmpeg pytest eslint webpack esbuild".split())
+_NEXT_WORD = re.compile(r"[\w./+-]*\w")
+
+
+def _sentence_case(m):
+    """The first letter of the word that now opens the sentence, upper case unless the word is a name
+    or an identifier written lower case first ("iOS", "eBay", "npm", "config.json")."""
+    word = _NEXT_WORD.match(m.string, m.start("next")).group(0)
+    if word in _LOWER_NAMES or re.search(r"[A-Z0-9_/]|\.\w", word[1:]):
+        return m.group("next")
+    return m.group("next").upper()
+
+
 def _fix_drop_lead_in(m):
     """'It is worth noting that the x' -> 'The x'; mid-sentence, keep the case. A lead-in with no
     "that" ("It is important to understand how ...") may take a noun phrase, so it is not cut."""
     if not re.search(r"(?i)\bthat\s*$", m.group(0)[:m.start("next") - m.start()]):
         return None
-    nxt = m.group("next")
-    return nxt.upper() if m.group(0)[:1].isupper() else nxt
+    return _sentence_case(m) if m.group(0)[:1].isupper() else m.group("next")
 
 
 SIGNPOST_FIXABLE = {"additionally", "furthermore", "moreover"}
@@ -390,7 +537,7 @@ SIGNPOST_FIXABLE = {"additionally", "furthermore", "moreover"}
 def _fix_signpost(m):
     if m.group("show").lower() not in SIGNPOST_FIXABLE:
         return None
-    return m.group("lead") + m.group("next").upper()
+    return m.group("lead") + _sentence_case(m)
 
 
 _INTERJECTION = re.compile(r"(?i)^([ \t]*)(?:certainly|sure|absolutely|of course|great question|good question)"
@@ -415,6 +562,18 @@ FIXERS = {"em-dash": _fix_em_dash, "curly-quote": _fix_curly, "drop-sentence": _
 FLAG_BITS = {"i": re.I, "m": re.M, "s": re.S, "x": re.X}
 
 
+def _allowed(patterns):
+    """(the allow patterns that compile, [what is wrong with each other one])."""
+    ok, bad = [], []
+    for p in patterns or ():
+        try:
+            re.compile(p, re.I)
+            ok.append(p)
+        except (re.error, TypeError) as e:
+            bad.append(f"{p!r} does not compile: {e}")
+    return ok, bad
+
+
 def rule_from_spec(spec, source="builtin"):
     """A Rule from one JSON entry. Raises ValueError with the reason when the entry is broken."""
     name = spec.get("name")
@@ -425,6 +584,8 @@ def rule_from_spec(spec, source="builtin"):
         raise ValueError(f"{name}: level must be error or warning")
     fix = sug = None
     if "terms" in spec:
+        if not isinstance(spec["terms"], dict):
+            raise ValueError(f"{name}: terms must be an object of phrase: suggestion")
         terms = {_norm_key(k): str(v) for k, v in spec["terms"].items() if v is not None}
         if not terms:
             raise ValueError(f"{name}: terms is empty")
@@ -452,8 +613,11 @@ def rule_from_spec(spec, source="builtin"):
         sug = lambda m, text=text: text  # noqa: E731
     else:
         raise ValueError(f"{name}: needs terms or pattern")
+    allow, bad = _allowed(spec.get("allow", ()))
+    if bad:
+        raise ValueError(f"{name}: allow {bad[0]}")
     return Rule(name, spec.get("category", "custom"), level, spec.get("message", name), rx, fix, sug,
-                weight=spec.get("weight"), allow=spec.get("allow", ()), raw=spec.get("scan") == "raw",
+                weight=spec.get("weight"), allow=allow, raw=spec.get("scan") == "raw",
                 source=source, spec=spec)
 
 
@@ -785,6 +949,9 @@ def load_specs(files, errors=None):
             new = dict(old)
             for k, v in e.items():
                 if k == "terms" and isinstance(old.get("terms"), dict):
+                    if not isinstance(v, dict):
+                        errors.append(f"{f}: {e['name']}: terms must be an object of phrase: suggestion")
+                        continue
                     t = dict(old["terms"])
                     for term, sug in v.items():
                         if sug is None:
@@ -808,13 +975,22 @@ def load_rules(cfg=None, store=None, learned=True, errors=None):
     for n in cfg.get("presets", []):
         if not (PRESETS / f"{n}.json").is_file():
             errors.append(f"config presets: no preset {n!r}; known: {', '.join(preset_names())}")
+    # The store's rules.json is optional; a file you name is not.
+    for p in cfg.get("rules_files", []):
+        if not os.path.exists(os.path.expanduser(p)):
+            errors.append(f"rules file not found: {p}")
     specs = load_specs(rule_files(cfg, store), errors)
     rules = []
     for name, spec in specs.items():
         if name in STRUCT_NAMES or name.startswith("learned:"):
             continue  # a learned: entry only marks a learned rule (e.g. "major": true)
-        if spec.get("enabled") is False:
+        if spec.get("enabled") is False or (name == "names" and "terms" not in spec and "pattern" not in spec):
             continue
+        # A broken allow entry is dropped and named; the rule itself still runs.
+        ok, bad = _allowed(spec.get("allow", ()))
+        if bad:
+            errors += [f"{spec.get('_file')}: {name}: allow {b}" for b in bad]
+            spec = dict(spec, allow=ok)
         try:
             rules.append(rule_from_spec(spec, "builtin" if spec["_file"] == str(DEFAULT_RULES) else "custom"))
         except ValueError as e:
@@ -828,7 +1004,12 @@ def load_rules(cfg=None, store=None, learned=True, errors=None):
         rules.append(rr)
     if cfg.get("names"):
         import deslop_names as N  # noqa: PLC0415
-        rules.append(N.names_rule(cfg["names"]))
+        spec = specs.get("names", {})
+        if spec.get("enabled") is not False:
+            r = N.names_rule(cfg["names"])
+            r.level, r.message = spec.get("level", r.level), spec.get("message", r.message)
+            r.weight = spec.get("weight", r.weight)
+            rules.append(r)
     if learned:
         rules += learned_rules(store or cfg.get("_store"))
     retired = retired_builtins(store or cfg.get("_store"))
@@ -836,7 +1017,9 @@ def load_rules(cfg=None, store=None, learned=True, errors=None):
     allow = cfg.get("allow") or {}
     for r in rules:
         if r.name in allow:
-            r.allow += [re.compile(a, re.I) for a in allow[r.name]]
+            ok, bad = _allowed(allow[r.name])
+            r.allow += [re.compile(a, re.I) for a in ok]
+            errors += [f"config allow: {r.name}: {b}" for b in bad]
     return [r for r in rules if r.name not in disable]
 
 
@@ -850,7 +1033,8 @@ def learned_rules(store=None):
     out = []
     for e in data.get("patterns", []):
         try:
-            rx = re.compile(e["pattern"], re.I)
+            # The text is folded before this runs, so a pattern stored with a curly apostrophe is too.
+            rx = re.compile(fold_apostrophes(e["pattern"]), re.I)
         except (KeyError, re.error):
             continue
         say = e.get("say") or "the plain word"
@@ -904,6 +1088,15 @@ def _line_starts(text):
 def _pos(starts, offset):
     ln = bisect.bisect_right(starts, offset)
     return ln, offset - starts[ln - 1] + 1
+
+
+def expand_files(files):
+    """The files a "*.md" names, for a shell that passes the pattern on as typed (PowerShell, cmd)."""
+    out = []
+    for f in files:
+        hits = sorted(glob.glob(f)) if re.search(r"[*?\[]", f) and not os.path.exists(f) else []
+        out += hits or [f]
+    return out
 
 
 def detect_format(path):
@@ -1012,19 +1205,28 @@ def _dedupe(found):
             if not any(f["line"] in by.get(o, ()) for o in SUPERSEDED_BY.get(f["rule"], ()))]
 
 
-def fix(text, rules=None, disable=()):
+def fix(text, rules=None, disable=(), lines=None):
     """Apply every safe fix. Returns (new_text, {rule: count}). Markdown and plain text only.
+    lines: change only these 1-based lines."""
+    return fix_lines(text, rules, disable, lines)[:2]
+
+
+def fix_lines(text, rules=None, disable=(), lines=None):
+    """fix(), and the lines of the new text that stand for the given ones (None for every line): a fix
+    can join two lines.
 
     Runs to a fixed point (at most three sweeps), so a second fix finds nothing left: a late fix
     can change what an earlier rule sees."""
     rules = [r for r in (builtin_rules() if rules is None else rules)
              if r.fix and r.rx is not None and r.name not in disable]
     counts = {}
+    live = None if lines is None else [n in lines for n in range(1, text.count("\n") + 2)]
     for _sweep in range(3):
         moved = 0
         for rule in rules:
             masked = masked_for(rule, text)
             edits = []
+            starts = None if live is None else _line_starts(text)
             for m in rule.rx.finditer(masked):
                 if MASK in m.group(0) or not m.group(0).strip():
                     continue
@@ -1037,6 +1239,10 @@ def fix(text, rules=None, disable=()):
                 # name. A fixer that would is skipped, and lint still reports the match.
                 if fact_tokens(text[m.start():m.end()]) - fact_tokens(rep):
                     continue
+                if live is not None:
+                    a, b = (_pos(starts, x)[0] for x in (m.start(), m.end() - 1))
+                    if not all(live[a - 1:b]):
+                        continue
                 edits.append((m.start(), m.end(), rep))
             if edits:
                 # One pass over the text: rebuilding the whole string once per edit was
@@ -1046,12 +1252,15 @@ def fix(text, rules=None, disable=()):
                     parts += [text[last:s], rep]
                     last = e
                 parts.append(text[last:])
+                for s, e, rep in reversed(edits) if live is not None else ():
+                    a, b = _pos(starts, s)[0], _pos(starts, e - 1)[0]
+                    live[a - 1:b] = [True] * (rep.count("\n") + 1 - (text[e - 1] == "\n"))
                 text = "".join(parts)
                 counts[rule.name] = counts.get(rule.name, 0) + len(edits)
                 moved += len(edits)
         if not moved:
             break
-    return text, counts
+    return text, counts, None if live is None else {n for n, on in enumerate(live, 1) if on}
 
 
 # --------------------------------------------------------------------------- words a rule cuts
