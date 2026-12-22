@@ -775,13 +775,21 @@ _MID_LABEL_PRE = re.compile(r"[,;][ \t]+$")
 _CONTRACTION = re.compile(r"['’]t\b")
 
 
+def _line_prefix(text, pos):
+    """The line of text up to pos, its last PREFIX_WINDOW characters, with an "x" first when there
+    are more. Looks back no further than that, so a long line is not read again for each word."""
+    a = max(0, pos - PREFIX_WINDOW)
+    nl = text.rfind("\n", a, pos)
+    if nl >= 0:
+        return text[nl + 1:pos]
+    return ("x" if a and text[a - 1] != "\n" else "") + text[a:pos]
+
+
 def _name_set(text, known=frozenset(), cut=frozenset()):
     out = set()
     lowers = lower_words(text)
     for m in NAME_RX.finditer(text):
-        ls = text.rfind("\n", 0, m.start()) + 1
-        a = max(ls, m.start() - PREFIX_WINDOW)
-        prefix = ("x" if a > ls else "") + text[a:m.start()]
+        prefix = _line_prefix(text, m.start())
         run = m.group(0).strip()
         first = run.split()[0]
         if after_number(prefix, first) or (
@@ -804,9 +812,7 @@ def _name_set(text, known=frozenset(), cut=frozenset()):
         w = m.group(0)
         if w in NOT_NAME or m.start() in cut or _CONTRACTION.match(text, m.end()):
             continue
-        ls = text.rfind("\n", 0, m.start()) + 1
-        a = max(ls, m.start() - PREFIX_WINDOW)
-        prefix = ("x" if a > ls else "") + text[a:m.start()]
+        prefix = _line_prefix(text, m.start())
         if after_number(prefix, w):
             continue
         # A label after a comma on a label line ("Owner: Priya Nair, Reviewer: Omar Haddad") is
@@ -1246,6 +1252,11 @@ def _lone_from(text, start):
     return not any(w.lower() in _DIR_OF for w in re.findall(r"[A-Za-z]+", pre))
 
 
+_PCT_OR_CUR = re.compile(r"[%$\u20ac\u00a3\u00a5]")
+_CUR_SIGN = re.compile(r"[$\u20ac\u00a3\u00a5]")
+_PCT_SAID = re.compile(r"%|percent")
+
+
 def _num_parts(text, start, end, sign="", rate_at=None, span=False):
     """(sign, direction, bound, weak bound, rate, role) of the number at text[start:end]; see
     above.
@@ -1285,7 +1296,7 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
         cmp_, weak, used = _CMP_WEAK[prev[-1]], True, 1
         # "under 2%", "over $50K": before a percent or an amount it is a bound, not another word.
         # "below version 4.1": before a version too.
-        if cmp_ != "approx" and (versioned or re.search(r"[%$\u20ac\u00a3\u00a5]", text[start:end])):
+        if cmp_ != "approx" and (versioned or _PCT_OR_CUR.search(text, start, end)):
             weak = False
     # "6.x or earlier": a version family's wildcard sits between the number and its bound.
     wild = _WILD.match(text, end)
@@ -1294,7 +1305,7 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
         cmp_ = "le" if tr.group(2) else "ge"
         weak = False
     price_floor = False
-    if not cmp_ and re.search(r"[$\u20ac\u00a3\u00a5]", text[start:end]) and (
+    if not cmp_ and _CUR_SIGN.search(text, start, end) and (
             tuple(prev[-2:]) in _PRICE_FLOOR or (prev and prev[-1] == "from" and not _TO_NEXT.match(text, end)
                                                  and not _FROM_NEXT.match(text, end) and _lone_from(text, start))):
         # "Plans start at $49", "Pricing: from $49 per month": the lowest price, not the price.
@@ -1304,7 +1315,7 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
     if cw and not cmp_:
         # "$3 lower per seat", "$3 less than Asana": the comparison word says which way.
         direction = "down" if cw.group(1).lower() in _CMP_DOWN else "up"
-    if not direction and re.search(r"%|percent", text[start:end + 9]):
+    if not direction and _PCT_SAID.search(text, start, end + 9):
         dn = _DIR_NOUN_AFTER.match(text, end)
         if dn:
             direction = _DIR_NOUN[dn.group(1).lower()]
@@ -1349,7 +1360,14 @@ def _rate(text, end, span=False):
     "a month ago" is no rate. A billing term after a comma is part of the rate, as "bill:" and its
     period: "$29 per seat per month, billed annually" gives {"seat", "mo", "bill:yr"} (see
     _rate_forms). span: also return where the rate ends."""
-    seg = text[end:end + 80]
+    rate, past = _rate_read(text[end:end + 80])
+    return (rate, end + past) if span else rate
+
+
+@functools.lru_cache(maxsize=4096)
+def _rate_read(seg):
+    """_rate of a number followed by seg: (the rate, how far into seg it ends). A check reads each
+    number of a text several times."""
     stop = _RATE_STOP.search(seg)
     billed = _BILLED.match(seg, stop.start()) if stop else None
     if stop:
@@ -1365,8 +1383,8 @@ def _rate(text, end, span=False):
         w = billed.group(1).lower().split()
         bp = _PERIOD_ADV.get(w[0]) or (_period(w[-1]) if len(w) > 1 else None)
     bill = frozenset({"bill:" + bp}) if bp else frozenset()
-    bill_end = end + billed.end() if bp else end
-    none = (bill, bill_end) if span else bill
+    bill_end = billed.end() if bp else 0
+    none = (bill, bill_end)
     if not _RATE_HINT.search(seg):
         return none
     toks = list(_RATE_TOK.finditer(seg))
@@ -1418,7 +1436,7 @@ def _rate(text, end, span=False):
     if not out:
         return none
     out = frozenset(out) | bill
-    return (out, max(end + last, bill_end)) if span else out
+    return out, max(last, bill_end)
 
 
 def _rate_forms(rate):
@@ -1530,9 +1548,10 @@ class Num:
 
 def _num_end(m):
     end = m.end("core")
-    for g in ("pct", "suf", "mag", "post", "deg"):
-        if m.group(g):
-            end = m.end(g)
+    if any(m.group("pct", "suf", "mag", "post", "deg")):
+        for g in ("pct", "suf", "mag", "post", "deg"):
+            if m.group(g):
+                end = m.end(g)
     return end
 
 
@@ -2639,7 +2658,9 @@ def swap_keepers(before, after, names=frozenset()):
         return []     # the same text holds every fact in its place
     out = []
     rows = _shared_rows(before, after)
-    bn, an = _off_rows(number_occurrences(before), rows), number_occurrences(after, after=True)
+    bn = _off_rows(number_occurrences(before), rows)
+    # A swap takes two values of BEFORE: with fewer, AFTER's numbers are not read.
+    an = number_occurrences(after, after=True) if len(bn) > 1 else []
     by_val = {}
     for a in an:
         by_val.setdefault(a.val, []).append(a)
