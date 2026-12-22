@@ -37,6 +37,7 @@ Exit: 0 clean or passed, 1 findings or failed, 2 usage or read error (verify: 2 
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import pathlib
@@ -82,10 +83,26 @@ SUBCOMMANDS = {"lint", "fix", "score", "budget", "verify", "facts", "names", "ch
 
 
 def _read(path):
-    """The text with LF line ends, and whether the file used CRLF (kept on fix)."""
+    """The text with LF line ends, and which of its lines ended in CRLF (kept on fix)."""
     with open(path, encoding="utf-8", newline="") as fh:
         raw = fh.read()
-    return raw.replace("\r\n", "\n"), "\r\n" in raw
+    return raw.replace("\r\n", "\n"), [ln.endswith("\r") for ln in raw.split("\n")[:-1]]
+
+
+def _with_line_ends(src, crlf, text):
+    """text, fixed from src, with the CRLF line ends the file had: crlf says which lines of src had one."""
+    new = text.split("\n")
+    if not any(crlf):
+        return text
+    if len(new) - 1 != len(crlf):
+        # A fix joined two lines: line up the lines that did not change, and give a changed one the
+        # end of the last line it replaced.
+        old, ends = src.split("\n"), []
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+            last = crlf[min(max(i2 - 1, 0), len(crlf) - 1)]
+            ends += [crlf[i1 + k] if op == "equal" and i1 + k < len(crlf) else last for k in range(j2 - j1)]
+        crlf = ends[:len(new) - 1]
+    return "".join(ln + ("\r\n" if end else "\n") for ln, end in zip(new, crlf)) + new[-1]
 
 
 def _read_arg(path):
@@ -196,6 +213,10 @@ def cmd_lint(argv, mode="lint"):
         print(f"deslop: {e}\n\n{__doc__.split(chr(10) + chr(10))[1]}", file=sys.stderr)
         return 2
 
+    for r in a["rules"]:
+        if not os.path.isfile(os.path.expanduser(r)):
+            print(f"deslop: --rules {r}: no such file", file=sys.stderr)
+            return 2
     cfg = C.load(a["store"])
     cfg["rules_files"] = cfg["rules_files"] + a["rules"]
     opts = {"max_sentence": cfg["max_sentence"], "max_bullet": cfg["max_bullet"], **a["opts"]}
@@ -208,9 +229,11 @@ def cmd_lint(argv, mode="lint"):
         _maintain(cfg)
     _notice(cfg)
     results, rc = [], 0
+    files = L.expand_files(files)
     for path in files or ["-"]:
         if path == "-":
-            src, label, fmt, can_fix, crlf = sys.stdin.read(), "<stdin>", a["fmt"] or "md", True, False
+            src, label, fmt, crlf = sys.stdin.read(), "<stdin>", a["fmt"] or "md", []
+            can_fix = fmt == "md"
         else:
             p = pathlib.Path(path)
             if p.suffix.lower() in CODE_EXT:
@@ -225,17 +248,19 @@ def cmd_lint(argv, mode="lint"):
                 continue
             label, fmt = path, a["fmt"] or L.detect_format(p)
             can_fix = fmt == "md" and p.suffix.lower() in FIX_EXT
-        fixed, text = {}, src
+        fixed, text, lines = {}, src, a["lines"]
         if a["fix"] and can_fix:
-            text, fixed = L.fix(src, rules, a["disable"])
+            text, fixed, lines = L.fix_lines(src, rules, a["disable"], lines)
             if path == "-":
                 sys.stdout.write(text)
             elif text != src:
-                with open(path, "w", encoding="utf-8", newline="\r\n" if crlf else "\n") as fh:
-                    fh.write(text)
-        elif a["fix"] and path != "-":
-            print(f"deslop: {path} is report-only (HTML or unknown type); fix the source", file=sys.stderr)
-        findings = L.lint(text, fmt, rules, opts, a["disable"], a["lines"])
+                with open(path, "w", encoding="utf-8", newline="") as fh:
+                    fh.write(_with_line_ends(src, crlf, text))
+        elif a["fix"]:
+            if path == "-":
+                sys.stdout.write(src)
+            print(f"deslop: {label} is report-only (HTML or unknown type); fix the source", file=sys.stderr)
+        findings = L.lint(text, fmt, rules, opts, a["disable"], lines)
         if a["record"]:
             L.record_hits(findings, a["store"])
         n = L.words(L.mask(text, fmt))
@@ -284,7 +309,10 @@ def _opt(argv, name, many=False, default=None):
 
 def _store_cfg(argv):
     store = _opt(argv, "--store")
-    return store, C.load(store)
+    cfg = C.load(store)
+    for e in cfg["_errors"]:
+        print(f"deslop: {e}", file=sys.stderr)
+    return store, cfg
 
 
 def _draft(argv):
@@ -338,8 +366,13 @@ def cmd_budget(argv):
         print(f"Input: {n} words. Write at most {kk} words ({why}; {target:g}% of {n} is {k}); cut at least {n - kk}.")
     else:
         print(f"Input: {n} words. Write at most {k} words ({target:g}% of {n}); cut at least {n - k}.")
-    print(f"Then: deslop.py verify <before> <after> --draft --cap {kk} (fails over {kk} words, "
-          f"and a cut that keeps over {target:g}% of the prose).")
+    keep = float(cfg["draft_target"])
+    if kk > n * keep / 100:
+        # --draft would ask for a deeper cut than this budget, so the cap alone holds it.
+        print(f"Then: deslop.py verify <before> <after> --floor 0 --cap {kk} (fails over {kk} words).")
+    else:
+        print(f"Then: deslop.py verify <before> <after> --draft --cap {kk} (fails over {kk} words, "
+              f"and a cut that keeps over {keep:g}% of the prose).")
     return 0
 
 
@@ -353,12 +386,14 @@ def measure(texts):
     """Numbers for a voice profile, from texts the writer sent: lines of a report. Each text is one
     sent message, email or section. Counts only; what to keep is the writer's call."""
     import re  # noqa: PLC0415
+    import statistics  # noqa: PLC0415
     from collections import Counter  # noqa: PLC0415
     sents, per_text, openers, vocab = [], [], Counter(), Counter()
     common = C.common_words()
     for t in texts:
-        body = re.sub(r"(?s)```.*?```", " ", t)
-        body = re.sub(r"`[^`\n]*`|https?://\S+", " ", body)
+        fenced = L.fence_lines(t)
+        body = "\n".join("" if i in fenced else ln for i, ln in enumerate(t.split("\n"), 1))
+        body = re.sub(r"https?://\S+", " ", L.CODE_SPAN.sub(" ", body))
         per_text.append(L.words(body))
         body = re.sub(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", "", body)
         # A sentence ends at . ! or ? before a capital or a quote, and at a blank line or a line end.
@@ -373,14 +408,17 @@ def measure(texts):
             vocab.update(x.lower() for x in re.findall(r"[A-Za-z][A-Za-z'\u2019-]{2,}", s)
                          if x.lower() not in common)
 
+    def median(xs):
+        return f"{statistics.median(xs):g}" if xs else 0
+
     def pct(xs, q):
-        xs = sorted(xs)
-        return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else 0
+        """The q-th percentile by nearest rank, in whole numbers so no float rounds a rank up."""
+        return sorted(xs)[-(-q * len(xs) // 100) - 1] if xs else 0
 
     lens = [n for _, n in sents]
     out = [f"Texts: {len(texts)}, sentences: {len(sents)}",
-           f"Words per text: median {pct(per_text, 0.5)}, longest {max(per_text, default=0)}",
-           f"Words per sentence: median {pct(lens, 0.5)}, 90th percentile {pct(lens, 0.9)}, "
+           f"Words per text: median {median(per_text)}, longest {max(per_text, default=0)}",
+           f"Words per sentence: median {median(lens)}, 90th percentile {pct(lens, 90)}, "
            f"longest {max(lens, default=0)}",
            "Punctuation per 100 sentences: " + ", ".join(
                f"{name} {round(100 * sum(s.count(ch) for s, _ in sents) / max(1, len(sents)))}" for name, ch in PUNCT),
@@ -400,13 +438,17 @@ def cmd_voice(argv):
                   file=sys.stderr)
             return 2
         try:
-            texts = [_read_arg(f) for f in files]
+            texts = [_read_arg(f) for f in L.expand_files(files)]
         except (OSError, UnicodeDecodeError) as e:
             print(f"deslop voice: {e}", file=sys.stderr)
             return 2
         print("\n".join(measure(texts)))
         return 0
-    store, cfg = _store_cfg(argv)
+    try:
+        store, cfg = _store_cfg(argv)
+    except ValueError as e:
+        print(f"deslop voice: {e}\nusage: deslop.py voice [measure FILE...] [--store DIR]", file=sys.stderr)
+        return 2
     path = str(cfg.get("voice_profile") or "").strip()
     if not path:
         print("No voice profile set. Build one from your own sent writing (docs/voice.md), then set "
@@ -458,7 +500,7 @@ def cmd_facts(argv):
         texts = F.read_sources(argv[1:])
     except (ValueError, OSError) as e:
         print(f"deslop facts: {e}\nusage: deslop.py facts REWRITE SOURCE... [--names A,B] [--allow-drop TOKEN]", file=sys.stderr)
-        return 3
+        return 2
     names = F.known_names(cfg["known_names"] + extra.split(","))
     srcs = F.Sources(texts)
     moved = []
@@ -504,9 +546,14 @@ def cmd_check(argv):
         allow = _opt(argv, "--allow-drop", many=True)
         grew = _opt(argv, "--grew", default="")
         pm = _opt(argv, "--pass-mark")
+        floor = float(floor) if floor is not None else None
+        pm = int(pm) if pm is not None else None
         cap = _cap(argv, cfg)
         if len(argv) != 1:
             raise ValueError("give one file, or - for stdin")
+        if cfg["_errors"]:
+            # A receipt says the text met your settings, and these were not all read.
+            raise ValueError("your settings could not be read (above); no receipt until they are fixed")
         text = _read_arg(argv[0])
         b = _read_arg(before) if before else None
         srcs = [_read_arg(s) for s in sources]
@@ -517,9 +564,9 @@ def cmd_check(argv):
     _maintain(cfg)
     _notice(cfg)
     ok, lines, _rp = G.run_check(text, cfg, label=argv[0] if argv[0] != "-" else "<stdin>", before=b,
-                                 sources=srcs, floor=float(floor) if floor is not None else None,
+                                 sources=srcs, floor=floor,
                                  allow_drop=allow, grew=grew.strip(),
-                                 pass_mark=int(pm) if pm is not None else None, store=store, cap=cap)
+                                 pass_mark=pm, store=store, cap=cap)
     print("\n".join(lines))
     return 0 if ok else 1
 
@@ -532,7 +579,7 @@ def cmd_receipt(argv):
     except (IndexError, ValueError, OSError) as e:
         print(f"deslop receipt: {e}\nusage: deslop.py receipt FILE", file=sys.stderr)
         return 2
-    if G.has_receipt(text, store):
+    if G.has_receipt(text, store, G.need_checks(cfg)):
         print("receipt: yes, this exact text passed check")
         return 0
     print("receipt: none for this text; run deslop.py check on it")
@@ -547,7 +594,7 @@ def cmd_rules(argv):
     except ValueError as e:
         print(f"deslop rules: {e}", file=sys.stderr)
         return 2
-    errors = list(cfg["_errors"])
+    errors = []     # _store_cfg printed the config's own
     rules = L.load_rules(cfg, store, errors=errors)
     for e in errors:
         print(f"deslop: {e}", file=sys.stderr)
@@ -565,10 +612,11 @@ def cmd_rules(argv):
     on = {r.name for r in rules}
     off = [r for r in L.builtin_rules(optional=True) if not r.on_by_default() and r.name not in on]
     if off:
-        print("\nOff by default (turn one on with {\"name\": NAME, \"enabled\": true} in a rules file, "
-              "or all with \"presets\": [\"strict\"] in config.json):")
+        strict = L.load_specs([L.PRESETS / "strict.json"])
+        print("\nOff by default (turn one on with {\"name\": NAME, \"enabled\": true} in a rules file; "
+              "\"presets\": [\"strict\"] in config.json turns on the ones marked strict):")
         for r in off:
-            print(f"{r.name:24} {r.level:8} {r.category:12} {r.message}")
+            print(f"{r.name:24} {r.level:8} {r.category:12} {r.message}{' (strict)' if r.name in strict else ''}")
     if "names" not in on:
         print("\nOn once config.json has name sets (\"names\": [...], see docs/config.md):")
         print(f"{'names':24} {'warning':8} {'names':12} one thing, two names")
@@ -631,8 +679,10 @@ def main(argv=None):
         for i, ln in enumerate(doc):
             if ln.startswith(head):
                 opts.append(ln)
-                if i + 1 < len(doc) and doc[i + 1].startswith("  ") and "deslop.py" not in doc[i + 1]:
-                    opts.append(doc[i + 1])
+                for more in doc[i + 1:]:
+                    if not more.startswith("  "):
+                        break
+                    opts.append(more)
         print("\n".join(lines + opts + ["", "deslop.py --help lists every command and option."]))
         return 0
     return {"lint": cmd_lint, "fix": lambda r: cmd_lint(r, "fix"), "score": lambda r: cmd_lint(r, "score"),
