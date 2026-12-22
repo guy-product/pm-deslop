@@ -95,28 +95,32 @@ D_SLASH = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])
 D_MON_DAY = re.compile(rf"\b({_MON})[ \t]+(\d{{1,2}}){_ORD}(?:,?[ \t]+(\d{{4}}))?\b(?!\s*%)", re.I)
 D_DAY_MON = re.compile(rf"\b(\d{{1,2}}){_ORD}[ \t]+({_MON})(?:,?[ \t]+(\d{{4}}))?\b", re.I)
 D_MON_YEAR = re.compile(rf"\b({_MON})[ \t]+(\d{{4}})\b", re.I)
-NUM_CORE = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+NUM_CORE = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
+_CUR_SIGNS = "$\u20ac\u00a3\u00a5"
 
 
 def _number_rx(core):
     """A number with what makes it this number and not another: a sign glued to it ("-2%",
     "+$500", "\u00b12"), a currency before it ("$5", "USD 5"), a percent, a suffix glued to it
-    ("16GB", "5ms", "1.2k"), a scale word and the word after it ("5 cents", "4 minutes"). A dash
-    after a letter or digit is no sign: "3-5" is a range and "ABC-123" an id."""
+    ("16GB", "5ms", "1.2k"), a scale word, a currency sign after it ("49 \u20ac"), a degree sign
+    ("20 \u00b0C") and the word after it ("5 cents", "4 minutes"). A dash after a letter or digit
+    is no sign: "3-5" is a range and "ABC-123" an id."""
     return re.compile(
         rf"(?<![\w.,$\u20ac\u00a3\u00a5])(?:(?P<cw>USD|EUR|GBP|JPY)[ \t]?)?"
-        r"(?P<sign>[-+\u2212\u2013\u00b1](?=[$\u20ac\u00a3\u00a5]?\d))?"
-        r"(?P<cur>[$\u20ac\u00a3\u00a5])?"
+        r"(?P<sign>[-+\u2212\u2013\u00b1](?=(?:[$\u20ac\u00a3\u00a5][ \t]?)?\.?\d))?"
+        r"(?:(?P<cur>[$\u20ac\u00a3\u00a5])[ \t]?)?"
         rf"(?P<core>{core})"
         r"(?P<pct>[ \t]?(?:%|percent\b|per[ \t]cent\b))?"
         r"(?P<suf>(?:bn|[A-Za-z]{1,4})\b)?"
-        r"(?:[ \t]+(?P<mag>million|billion|thousand)\b)?"
+        r"(?:[ \t]+(?P<mag>(?i:trillion|billion|million|thousand|hundred|dozen))\b)?"
+        r"(?P<post>[ \t]?[$\u20ac\u00a3\u00a5](?![ \t]?\.?\d))?"
+        r"(?P<deg>[ \t]?(?:[\u00b0\u00ba](?:[ \t]?[CFK]\b)?|[\u2103\u2109]))?"
         r"(?:[ \t]+(?P<noun>[A-Za-z][\w-]*))?")
 
 
 NUMBER = _number_rx(NUM_CORE)
 # verify keeps "1.1.1.1" and "1,5" whole: a token it cannot read as one value is compared as text.
-VNUMBER = _number_rx(r"[0-9]+(?:[.,][0-9]+)*(?![0-9])")
+VNUMBER = _number_rx(r"\.?[0-9]+(?:[.,][0-9]+)*(?![0-9])")
 CUR_SYM = {"$": "usd", "\u20ac": "eur", "\u00a3": "gbp", "\u00a5": "jpy"}
 CUR_WORD = {"usd": "usd", "dollar": "usd", "dollars": "usd", "eur": "eur", "euro": "eur", "euros": "eur",
             "gbp": "gbp", "jpy": "jpy", "yen": "jpy", "cent": "cent", "cents": "cent", "pence": "pence",
@@ -163,9 +167,29 @@ WORD_NUMBERS.update({"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixt
 del WORD_NUMBERS["zero"], WORD_NUMBERS["one"]
 _TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 _ONES = {w: i for i, w in enumerate("one two three four five six seven eight nine".split(), 1)}
-# "twenty-five" and "twenty five" are one number, 25, not 20 and 5.
-WORD_NUM = re.compile(r"\b((?:" + "|".join(_TENS) + r")[- ](?:" + "|".join(_ONES) + r")|"
-                      + "|".join(sorted(WORD_NUMBERS, key=len, reverse=True)) + r")\b", re.I)
+_SCALE_WORDS = {"thousand": 10**3, "million": 10**6, "billion": 10**9, "trillion": 10**12}
+
+
+def _word_num_rx():
+    """The pattern of one spelled number, with its scale: "twenty-five" and "twenty five" are 25,
+    not 20 and 5; "two dozen" is 24; "three hundred and fifty" is 350; "two million" and "two
+    thousand five hundred" are one number each. "one" counts only before a scale ("one hundred"):
+    see ONE. A bare "hundred" or "dozen" after digits belongs to them ("2 dozen")."""
+    ones = "|".join(_ONES)
+    small = r"(?:(?:" + "|".join(_TENS) + r")[- ](?:" + ones + r")|" + "|".join(sorted(
+        (w for w in WORD_NUMBERS if w not in ("hundred", "dozen")), key=len, reverse=True)) + ")"
+    lead = rf"(?:(?:{small}|one)[- ])"
+    # The last part is a number of its own before a hyphenated noun: "two hundred five-person teams".
+    tail = rf"(?:{small}|one)\b(?!-\w)"
+    group = rf"(?:(?:{lead}|(?<!\d[ \t]))hundred\b(?:(?:[- ]and)?[- ]{tail})?|" \
+            rf"(?:{lead}|(?<!\d[ \t]))dozen\b|{small}\b)"
+    scale = r"(?:" + "|".join(_SCALE_WORDS) + r")\b"
+    first = rf"(?:{group}|one)[- ]{scale}"
+    return rf"\b(?:{first}(?:,?[ \t](?:and[ \t])?{group}[- ]{scale})*(?:,?[ \t](?:and[ \t])?{group}(?!-\w))?|{group})"
+
+
+_WORD_NUM_SRC = _word_num_rx()
+WORD_NUM = re.compile("(" + _WORD_NUM_SRC + ")", re.I)
 
 
 # "twice a year" is "2 times a year", "twice as fast" is "2x as fast": read only before a period
@@ -180,13 +204,34 @@ def _freq_value(m):
 
 
 def word_value(w):
-    """The value of a WORD_NUM match: "twenty-five" is 25, "dozen" is 12."""
-    parts = re.split(r"[- ]", w.lower())
-    if len(parts) == 2:
-        return WORD_NUMBERS[parts[0]] + _ONES[parts[1]]
-    return WORD_NUMBERS[parts[0]]
+    """The value of a WORD_NUM match: "twenty-five" is 25, "dozen" is 12, "two million" 2000000."""
+    total = group = 0
+    for p in re.findall(r"[a-z]+", w.lower()):
+        if p in _SCALE_WORDS:
+            total += (group or 1) * _SCALE_WORDS[p]
+            group = 0
+        elif p in ("hundred", "dozen"):
+            group = (group or 1) * WORD_NUMBERS[p]
+        else:
+            group += _ONES.get(p) or WORD_NUMBERS.get(p, 0)
+    return total + group
+
+
 SCALE = {"k": 1000, "K": 1000, "M": 10**6, "B": 10**9, "bn": 10**9,
-         "thousand": 1000, "million": 10**6, "billion": 10**9}
+         "thousand": 1000, "million": 10**6, "billion": 10**9, "trillion": 10**12,
+         "hundred": 100, "dozen": 12}
+# After a currency any case is a scale: "$5m" is $5M, though "5m" is 5 metres.
+_CUR_SCALE = {"m": "M", "mn": "M", "mm": "M", "b": "B", "bn": "B"}
+
+
+def _scale_of(m):
+    """The scale a number match carries ("k", "M", "million"), as a key of SCALE, or None."""
+    suf = m.group("suf")
+    if suf in SCALE_SUF:
+        return suf
+    if suf and (m.group("cur") or m.group("cw") or m.group("post")) and suf.lower() in _CUR_SCALE:
+        return _CUR_SCALE[suf.lower()]
+    return m.group("mag").lower() if m.group("mag") else None
 
 # A capitalised word right after a number is its unit (15 KB), and one after a number and unit
 # ("15 KB Name", "10x Faster") is a label, not a name.
@@ -790,10 +835,7 @@ def fact_set(text, known=frozenset(), cut=frozenset()):
 
 def _num_shown(m):
     """A VNUMBER match as verify reports it: the number with its currency and unit, no plain noun."""
-    end = m.end("core")
-    for g in ("pct", "suf", "mag"):
-        if m.group(g):
-            end = m.end(g)
+    end = _num_end(m)
     noun = (m.group("noun") or "").lower()
     if noun and not m.group("suf") and (noun in UNIT_CANON or noun in CUR_WORD):
         end = m.end("noun")
@@ -852,9 +894,7 @@ _HEAD_RUN = re.compile(r"[ \t]+([A-Za-z][A-Za-z'’ \t-]*)")
 _HYPHEN_HEAD = re.compile(r"-([A-Za-z]{2,})\b")
 _HEAD_TIME = re.compile(r"[ \t]+(?:Q[1-4]|H[12])(?:[ \t]+(?:FY)?'?\d{2,4})?(?=[ \t]+[A-Za-z])")
 _OF_NUM = re.compile(r"(?i)[ \t]+of(?:[ \t]+(?:the|our|their|its|your|these|those))?[ \t]+"
-                     r"(?:\d[\d,.]*|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ][a-z]+)?|"
-                     r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
-                     r"fifteen|sixteen|seventeen|eighteen|nineteen|hundred|dozen)(?=[ \t]+[A-Za-z])")
+                     r"(?P<n>\d[\d,.]*|" + _WORD_NUM_SRC + r"|one)(?=[ \t]+[A-Za-z])")
 _LABEL = re.compile(r"([A-Za-z][A-Za-z'’ \t-]*):[ \t]*$")
 # Ordinal words, read on the after side only, so "3rd release" may become "third release". On the
 # cut side they are left out: "first" and "second" are far more often plain words.
@@ -863,13 +903,15 @@ ORDINAL_WORDS = {w: i for i, w in enumerate(
     "fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(), 1)}
 ORDINAL_WORD = re.compile(r"\b(" + "|".join(ORDINAL_WORDS) + r")\b", re.I)
 # "One customer" counts one customer; "no one", "the one" and "one of them" count nothing.
-ONE = re.compile(r"\b(one)\b", re.I)
+# "twenty-one" and "one hundred" are WORD_NUM's.
+ONE = re.compile("".join(rf"(?<!\b{t}[- ])" for t in _TENS) + r"(?<!\bhundred[- ])(?<!\bhundred and )"
+                 r"\b(one)\b(?![- ](?:hundred|dozen|thousand|million|billion|trillion)\b)", re.I)
 _ONE_OF = re.compile(r"(?i)[ \t]+of[ \t]+(?:the|our|their|its|your|my|his|her|these|those)[ \t]+[A-Za-z]")
 _ONE_NOT = {"no", "any", "some", "every", "each", "the", "this", "that", "which", "anyone", "someone"}
 
 
 def _count_stem(w):
-    lw = w.lower()
+    lw = w.lower().replace("\u2019", "'")
     return SAME_COUNT.get(lw) or _stem(lw)
 
 
@@ -909,7 +951,7 @@ VERB_AFTER_VALUE = {"ship", "ships", "shipped", "run", "runs", "pay", "pays", "p
                     "changes", "start", "starts", "end", "ends", "close", "closes", "open", "opens",
                     # "70% complete" is "70% done" is "70%": how far along, not a count.
                     "complete", "completed", "done", "finished"}
-_MONEY_END = re.compile(r"(?:%|[$\u20ac\u00a3\u00a5][\d.,]+\s*(?:[kKmMbB]|bn|BN)?)$")
+_MONEY_END = re.compile(r"(?:%|[$\u20ac\u00a3\u00a5][ \t]?[\d.,]+\s*(?:[kKmMbB]|bn|BN)?|\d[ \t]?(?:[kKmMbB]|bn)?[ \t]?[$\u20ac\u00a3\u00a5])$")
 
 
 def _head_words(text, pos):
@@ -1100,7 +1142,7 @@ _CMP_TRAIL = re.compile(r"\+(?![\w$])|[ \t]+(?:or|and)[ \t]+(?:(more|later|above
                         r"(less|fewer|earlier|below|lower|older|under))\b", re.I)
 # "from 31% to 38%": the low end of "X to Y" is its "from".
 _TO_NEXT = re.compile(r"[ \t]+to[ \t]+(?:(?i:version|ver\.?|release)[ \t]+|[vV](?=\d))?"
-                      r"[-+\u2212$\u20ac\u00a3\u00a5]?\d")
+                      r"[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d")
 _VERSION_WORDS = {"version", "versions", "ver", "v", "release"}
 # Speed and length words are left out: "12% longer" and "12 percent slower" say the same thing.
 _CMP_DOWN = {"lower", "less", "cheaper", "fewer", "smaller"}
@@ -1119,7 +1161,7 @@ _PRICE_FLOOR = {("start", "at"), ("starts", "at"), ("starting", "at"), ("started
                 ("starts", "from")}
 # "4 minutes, down from 19", "12% up from 9%": the number before "from" is the "to" end.
 _FROM_NEXT = re.compile(r"(?:[ \t]+[A-Za-z][A-Za-z'-]*){0,3}(?:,[ \t]*(?:(?:up|down)[ \t]+)?|[ \t]+(?:up|down)[ \t]+)"
-                        r"from[ \t]+[-+\u2212$\u20ac\u00a3\u00a5]?\d", re.I)
+                        r"from[ \t]+[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d", re.I)
 _PREV_TOK = re.compile(r"[A-Za-z]+|~")
 _PREV_STOP = re.compile(r"[.!?;:|\n(]")
 _RATE_TOK = re.compile(r"/|\d[\d.,]*|[A-Za-z][A-Za-z'’-]*")
@@ -1139,6 +1181,25 @@ def _period(w):
     if u in _PERIODS:
         return u
     return _PERIOD_WORDS.get(w)
+
+
+# A bound written as a sign right before the number: "<2%", ">= 5 seats", "&lt;2%" in HTML.
+_CMP_SIGN = re.compile(r"(?:(?P<le><=|=<|&lt;=|\u2264|\u2a7d|&le;)|(?P<ge>>=|&gt;=|\u2265|\u2a7e|&ge;)|"
+                       r"(?P<lt><|&lt;)|(?P<gt>>|&gt;))[ \t]*$")
+_NOT_CMP = re.compile(r"(?:[-=<>]|^[ \t>]*)$")        # "->", "=>", ">>" and a quote line's ">"
+_TAG_END = re.compile(r"</?[A-Za-z][\w-]*(?:[ \t]+[\w:-]+[ \t]*=[^<>\n]*|[ \t]*/)?[ \t]*>[ \t]*$")
+
+
+def _sign_bound(text, start):
+    """(bound, where its sign starts) for a comparison sign before start, or None. An arrow, a
+    quote line's ">" and the end of an HTML tag are none."""
+    if start < 1 or text[max(0, start - 3):start].rstrip(" \t")[-1:] not in tuple("<>=;\u2264\u2265\u2a7d\u2a7e"):
+        return None
+    before = _line_before(text, start)[1][-200:]
+    m = _CMP_SIGN.search(before)
+    if not m or _NOT_CMP.search(before[:m.start()]) and m.group(0)[0] in "<>" or _TAG_END.search(before):
+        return None
+    return m.lastgroup, start - (len(before) - m.start())
 
 
 def _lone_from(text, start):
@@ -1181,7 +1242,10 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
     if not sign and prev and prev[-1] in SIGN_WORDS:
         sign, used = SIGN_WORDS[prev[-1]], 1
     cmp_, weak = "", False
-    if prev and prev[-1] == "~":
+    signed = _sign_bound(text, start)
+    if signed:
+        cmp_ = signed[0]
+    elif prev and prev[-1] == "~":
         cmp_, used = "approx", 1
     elif tuple(prev[-3:]) in _CMP3:
         cmp_, used = _CMP3[tuple(prev[-3:])], 3
@@ -1236,11 +1300,11 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
         role = "to"
     parts = (sign, direction, cmp_, weak, _rate(text, end if rate_at is None else rate_at), role)
     if span:
-        return parts, (toks[-used].start() if used else start)
+        return parts, (signed[1] if signed else toks[-used].start() if used else start)
     return parts
 
 
-_BILLED = re.compile(r",[ \t]*(?:billed|paid|charged|invoiced|renewed)[ \t]+"
+_BILLED = re.compile(r"[,(][ \t]*(?:(?:when|if)[ \t]+)?(?:billed|paid|charged|invoiced|renewed)[ \t]+"
                      r"([a-z]+ly|(?:per|every|each|a|an)[ \t]+[a-z]+)\b", re.I)
 _BILLED_WHEN = re.compile(r"[ \t]+(?:(?:when|if)[ \t]+)?(?:billed|paid|charged|invoiced|renewed)[ \t]+"
                           r"([a-z]+ly|(?:per|every|each|a|an)[ \t]+[a-z]+)\b", re.I)
@@ -1403,11 +1467,21 @@ def _cmp_ok(b, a):
     return (b.weak if b.cmp else a.weak)
 
 
+_VERSION_ZERO = re.compile(r"[vV]?(\d+\.\d*[1-9]\d*0+)(?![\d.]*\d)")
+
+
+def version_zero(s):
+    """A two-part number ending in a zero that a version means and a decimal does not: "3.10" for
+    "3.10" and "v3.10", "" for "3.1" and "3.0"."""
+    m = _VERSION_ZERO.match(s)
+    return m.group(1) if m else ""
+
+
 class Num:
     """One number as the fact check reads it. ctx: {stem: word} of the other words in its clause,
     for telling two subjects apart (see _swaps)."""
     __slots__ = ("val", "cur", "unit", "pct", "ord", "words", "label", "shown", "bare",
-                 "sign", "dir", "cmp", "weak", "rate", "role", "ctx", "pos", "soft", "part")
+                 "sign", "dir", "cmp", "weak", "rate", "role", "ctx", "pos", "soft", "part", "version")
 
     def __init__(self, val, cur, unit, pct, ord_, words, label, shown, bare,
                  parts=("", "", "", False, frozenset(), ""), ctx=None):
@@ -1418,15 +1492,17 @@ class Num:
         self.pos = 0
         self.soft = False       # its noun is the one before it, unsaid: "6 engineers in H1, 4 in H2"
         self.part = False       # one side of "6 of 8": a part and its whole, never a trade
+        self.version = False    # a version or a product's number: 3.10 is not 3.1
 
     def key(self):
         return (self.val, self.cur, self.unit, self.pct, self.ord, self.words, self.label,
-                self.sign, self.dir, self.cmp, self.weak, self.rate, self.role, self.soft)
+                self.sign, self.dir, self.cmp, self.weak, self.rate, self.role, self.soft,
+                self.version, version_zero(self.bare))
 
 
 def _num_end(m):
     end = m.end("core")
-    for g in ("pct", "suf", "mag"):
+    for g in ("pct", "suf", "mag", "post", "deg"):
         if m.group(g):
             end = m.end(g)
     return end
@@ -1589,7 +1665,7 @@ def ctx_key(w):
         return lw          # "May", a month, not the verb
     if lw in TIME_SUBJECT:
         return lw          # "this quarter" and "last quarter" are two subjects
-    if len(lw) < 2 or _stop_word(lw) or lw in WORD_NUMBERS or lw == "one" or lw in SIGN_WORDS \
+    if len(lw) < 2 or _stop_word(lw) or lw in WORD_NUMBERS or lw in _SCALE_WORDS or lw == "one" or lw in SIGN_WORDS \
             or lw in _CMP1 or lw in _CMP_WEAK or lw in _DIR_OF:
         return None
     return _count_stem(lw)
@@ -1620,6 +1696,11 @@ _PLATFORM = re.compile(r"(?<![A-Za-z])([a-z]+[A-Z][A-Za-z]*|Internet[ \t]+Explor
 # tier 2, not 2 includes; "Phase 2", "Step 3", "Sprint 14", "Wave 1".
 _NAMED_NUM = re.compile(r"(?i)(?<![A-Za-z])(tier|phase|step|sprint|wave|level|stage|milestone|release|sev|severity)"
                         r"[ \t]+$")
+
+
+def _is_version(version, platform):
+    """The number after a version word or a product name, "Tier 2" and its like aside."""
+    return bool(version) or (platform is not None and platform.re is _PLATFORM)
 
 
 def _row_label(text, start):
@@ -1673,9 +1754,9 @@ def _number_occurrences(text, after=False):
         words_ = () if platform or version else _head_words(text, end)
         if not words_ and not platform and not version:
             ofm = _OF_NUM.match(text, end)
-            ref = re.search(r"\d[\d,.]*|[A-Za-z]+(?:-[a-z]+)?$", ofm.group(0).strip()) if ofm else None
+            ref = ofm.group("n") if ofm else None
             if ref:
-                rv = num_value(ref.group(0)) if ref.group(0)[0].isdigit() else str(word_value(ref.group(0)))
+                rv = num_value(ref) if ref[0].isdigit() else str(word_value(ref))
                 q = next((q for q in reversed(out) if q.val == rv and q.words), None)
                 if q:
                     # "6 of the 8 said", after "8 admins": the 6 counts admins.
@@ -1771,6 +1852,7 @@ def _number_occurrences(text, after=False):
                     label = ()
         out.append(Num(val, cur, unit, pct, ord_, words_, label, shown.strip(), bare, parts, ctx))
         out[-1].pos, out[-1].soft = start, soft
+        out[-1].version = _is_version(version, platform)
         out[-1].part = bool(_OF_NUM.match(text, end)) or bool(_OF_BEFORE.search(text, max(0, start - 12), start))
         if label and not out[-1].rate and (cur or pct):
             # "Monthly burn: $1.1M" is $1.1M per month ("Weekly active teams: 1,800" counts teams).
@@ -1899,7 +1981,7 @@ def _long_sentence_ctx(text, out):
 # The low end of a range: "3-5", "3 to 5", "3 and 5" after "between".
 _OF_BACK = re.compile(r"(?i)\bof[ \t]+the[ \t]+$")
 _OF_BEFORE = re.compile(r"(?i)\bof[ \t]+(?:the[ \t]+)?$")
-_RANGE_LOW = re.compile(r"[ \t]*(?:[-–]|to|and)[ \t]*(?P<hi>[$€£¥]?\d[\d,.]*)", re.I)
+_RANGE_LOW = re.compile(r"[ \t]*(?:[-–]|to|and)[ \t]*(?P<hi>[$€£¥]?\.?\d[\d,.]*)", re.I)
 
 
 # A date's or an id's own parts: a bound ("before March 3", "on or before March 3", "March 3 or
@@ -2206,7 +2288,7 @@ def _num_match(b, a, value=True, parts=True, noun=True, solid=False):
     counted (see the section note). A year keeps a year whatever words follow it ("in Q2 2026"
     and "Q2 2026 revenue"). value=False asks the same of two numbers whatever their values,
     parts=False whatever their sign, direction, bound and order, noun=False whatever they count."""
-    if value and a.val != b.val:
+    if value and (a.val != b.val or ((a.version or b.version) and version_zero(a.bare) != version_zero(b.bare))):
         return False
     if (a.cur, a.pct, a.ord) != (b.cur, b.pct, b.ord) or not _rate_ok(b, a):
         return False
@@ -2420,7 +2502,7 @@ def _class_add(classes, n):
     if c is None:
         rep = Num(n.val, n.cur, n.unit, n.pct, n.ord, n.words, n.label, n.shown, n.bare,
                   (n.sign, n.dir, n.cmp, n.weak, n.rate, n.role), dict(n.ctx))
-        rep.soft = n.soft
+        rep.soft, rep.version = n.soft, n.version
         classes[n.key()] = [rep, 1]
         return
     c[0].ctx.update(n.ctx)
@@ -4207,18 +4289,26 @@ class Sources:
         self._text_cache = {}
         self._runs = None
         self._line_ctx = {}
+        self.zeros = {}       # value -> {(version_zero, is it a version)}: Python 3.10 is not 3.1
+        self.kinds = {}       # value -> {"pct", "cur", "count" or ""}: what it is said as
+        read = []             # the digits NUMBER reads, so "1.2M" is not a 1.2 too
         last = None     # (unit, heads, end, currency, percent) of the number before
         for m in NUMBER.finditer(raw):
+            read.append((m.start("core"), m.end("core")))
             vals = num_keys(m)
             if vals is None:
                 continue
             self.numbers |= vals
             cur = cur_of(m)
             parts = Parts(*_num_parts(raw, m.start(), _num_end(m), m.group("sign")))
+            u = unit_of(m)
+            zero = version_zero(m.group("core")), _version_at(raw, m)
             for x in vals:
+                self.zeros.setdefault(x, set()).add(zero)
                 self.currencies.setdefault(x, set()).add(cur)
                 self.parts.setdefault(x, []).append(parts)
-            u = unit_of(m)
+                self.kinds.setdefault(x, set()).add(
+                    "pct" if m.group("pct") else "cur" if cur else "count" if u else "")
             if not u and last and last[0] and (last[3], last[4]) == (cur, bool(m.group("pct"))) and \
                     not _SENT_END.search(raw, last[2], m.start()) and not _head_words(raw, _num_end(m)):
                 # "6 engineers in H1, 4 in H2": the 4 counts engineers, unsaid (see Num.soft).
@@ -4240,7 +4330,7 @@ class Sources:
         self.neg_scope = _neg_scope(self.pol_raw)
         self.polarity = _polarity_counts(raw, None, scanned)
         self.negated = _negated_stems(self.polarity, self.subject_neg)
-        for m in re.finditer(r"\d+(?:\.\d+)?", raw):
+        for m in re.finditer(r"\d+(?:\.\d+)?", _blank_spans(raw, read)):
             v = num_value(m.group(0))
             if v is not None:
                 self.numbers.add(v)
@@ -4250,7 +4340,9 @@ class Sources:
             v = "1" if m in ones else str(word_value(m.group(1)))
             self.numbers.add(v)
             self.parts.setdefault(v, []).append(Parts(*_num_parts(raw, m.start(), m.end())))
-            u = _word_unit(raw, m.end())
+            pct = bool(_PCT_AFTER.match(raw, m.end()))
+            u = None if pct else _word_unit(raw, m.end())
+            self.kinds.setdefault(v, set()).add("pct" if pct else "count" if u else "")
             if u:
                 self.units.setdefault(v, set()).add(u)
                 self.unit_values.setdefault(u, set()).add(v)
@@ -4263,6 +4355,7 @@ class Sources:
         for m in _V_GLUED.finditer(raw):
             v = num_value(m.group(1)) if re.fullmatch(NUM_CORE, m.group(1)) else m.group(1)
             self.parts.setdefault(v, []).append(Parts(*_num_parts(raw, m.start(1), m.end())))
+            self.zeros.setdefault(v, set()).add((version_zero(m.group(1)), True))
         self.dates = set()
         for ln in raw.splitlines():
             for h in date_hits(ln):
@@ -4329,6 +4422,20 @@ class Sources:
             return True
         return any(cur in self.currencies.get(k, ()) for k in keys)
 
+    def version_ok(self, keys, zero, version):
+        """A version is backed by the same version, its last zero included: "Python 3.1" is not
+        in a source that says "Python 3.10", though "$3.5" is in one that says "$3.50"."""
+        seen = set().union(*(self.zeros.get(k, ()) for k in keys))
+        return not seen or any(z == zero or not (version or v) for z, v in seen)
+
+    def kind_ok(self, keys, pct, unit, cur):
+        """A percent is backed by a percent, and a count by a count: "40 teams" and "$40" do not
+        back "40%", nor "40%" "40 teams". A bare number, on either side, says nothing either way."""
+        if not pct and (cur or not unit):
+            return True
+        kinds = set().union(*(self.kinds.get(k, ()) for k in keys))
+        return not kinds or "" in kinds or ("pct" if pct else "count") in kinds
+
     def _values_with(self, unit):
         """Every source value paired with this unit or one of its spellings. Cached: a long
         table asks for the same unit thousands of times."""
@@ -4362,6 +4469,17 @@ class Sources:
         return not seen_with_value and len(others) <= len(keys) and others <= set(keys)
 
 
+def _version_at(text, m):
+    """A NUMBER match is a version: after a version word, a "Release" with a dotted number, or a
+    product name (see _is_version)."""
+    a, b = max(0, m.start() - 24), m.start()
+    return bool(_VERSION_BEFORE.search(text, a, b) or _PLATFORM.search(text, a, b)
+                or ("." in m.group("core") and _RELEASE_BEFORE.search(text, a, b)))
+
+
+_PCT_AFTER = re.compile(r"[ \t]*(?:%|percent\b|per[ \t]cent\b)", re.I)
+
+
 def _word_unit(text, end):
     """The unit of a number word, as unit_of() reads one after digits: "two weeks" gives "wk",
     "two customers" gives "custom", "two of them" gives None."""
@@ -4382,17 +4500,43 @@ def cur_of(m):
         return CUR_SYM[m.group("cur")]
     if m.group("cw"):
         return m.group("cw").lower()
+    if m.group("post"):
+        return CUR_SYM[m.group("post").strip()]
     noun = (m.group("noun") or "").lower()
     if noun in CUR_WORD and not m.group("suf"):
         return CUR_WORD[noun]
     return ""
 
 
+_DEG_NAME = re.compile(r"[ \t]+(?:(c|celsius|centigrade)|(f|fahrenheit)|(k|kelvin))\b", re.I)
+
+
+_DEG_WORD = {"celsius": "\u00b0c", "fahrenheit": "\u00b0f", "kelvin": "\u00b0k"}
+
+
+def _degrees(m):
+    """The degree unit of a number match: "20 \u00b0C", "20C" and "20 degrees Celsius" give
+    "\u00b0c", "90 degrees" and "90\u00b0" give "\u00b0"; None when it has none."""
+    deg = m.group("deg")
+    if deg:
+        letter = {"\u2103": "c", "\u2109": "f"}.get(deg.strip(), deg.strip()[1:].strip().lower())
+        return "\u00b0" + letter
+    if m.group("suf") in ("C", "F"):
+        return "\u00b0" + m.group("suf").lower()
+    if not m.group("suf") and (m.group("noun") or "").lower() in ("degree", "degrees"):
+        name = _DEG_NAME.match(m.string, m.end("noun"))
+        return "\u00b0" + ("cfk"[name.lastindex - 1] if name else "")
+    return None
+
+
 def strong_unit(m):
     """A unit glued to the number or a unit word after it, folded ("16GB" and "16 gigabytes" give
     "gb"), or None. A scale (k, M), an ordinal or a percent is not a unit."""
+    deg = _degrees(m)
+    if deg:
+        return deg
     suf = m.group("suf")
-    if suf and suf not in SCALE_SUF and suf.lower() not in ORDINAL:
+    if suf and not _scale_of(m) and suf.lower() not in ORDINAL:
         return UNIT_CANON.get(suf.lower(), suf.lower())
     noun = m.group("noun")
     if not suf and noun and noun.lower() in UNIT_CANON:
@@ -4417,17 +4561,20 @@ def unit_of(m):
 
 
 def num_keys(m, core=None):
-    """The values a NUMBER match stands for: the number, and the scaled number when a scale goes
-    with it ("1.2k" is 1.2 and 1200). None when the core is no plain number."""
+    """The values a NUMBER match stands for: the scaled number when a scale goes with it ("1.2k" is
+    1200, never 1.2, so "$1.2M" does not back "$1.2B"), else the number. The low end of a range
+    whose high end has a scale may take it: "1.2-1.5M" is 1.2 or 1.2M. None when the core is no
+    plain number."""
     v = num_value(core if core is not None else m.group("core"))
     if v is None:
         return None
-    keys = {v}
-    for mag in (m.group("suf"), m.group("mag")):
-        s = scaled(v, mag)
-        if s:
-            keys.add(s)
-    return keys
+    s = scaled(v, _scale_of(m))
+    if s:
+        return {s}
+    rng = _RANGE_LOW.match(m.string, _num_end(m))
+    hi = NUMBER.match(m.string, rng.start("hi")) if rng else None
+    s = scaled(v, _scale_of(hi)) if hi else None
+    return {v, s} if s else {v}
 
 
 def _vvalue(m):
@@ -4437,11 +4584,7 @@ def _vvalue(m):
     if not re.fullmatch(NUM_CORE, core):
         return core
     v = num_value(core.replace(",", ""))
-    for mag in (m.group("suf"), m.group("mag")):
-        s = scaled(v, mag)
-        if s:
-            return s
-    return v
+    return scaled(v, _scale_of(m)) or v
 
 
 def _same_unit(a, b):
@@ -4538,8 +4681,7 @@ def _extract_line(items, no, line, names, lowers, header=False):
         if keys is None:
             continue
         pct, suf, nxt = m.group("pct"), m.group("suf"), m.group("noun")
-        show_end = m.end("mag") if m.group("mag") else (
-            m.end("suf") if suf else (m.end("pct") if pct else m.end("core")))
+        show_end = _num_end(m)
         if nxt and not _stop_word(nxt.lower()) and nxt.lower() not in VERB_AFTER:
             show_end = m.end("noun")
         shown = work[m.start():show_end].strip()
@@ -4553,17 +4695,21 @@ def _extract_line(items, no, line, names, lowers, header=False):
             # "Tier 2 includes", "iOS 15 support": a name with a number, counting nothing.
             unit, shown = None, work[m.start():m.end("core")].strip()
         heads = () if unit is None or strong_unit(m) else _head_words(work, _num_end(m))
-        items.append((no, "percent" if pct else "number", shown, (keys, cur_of(m), parts, heads), orig, unit))
+        zero = version_zero(m.group("core")), _version_at(work, m)
+        items.append((no, "percent" if pct else "number", shown, (keys, cur_of(m), parts, heads, zero), orig, unit))
         spans.append((m.start(), m.end("core") + len(pct or "") + len(suf or "")))
     work = _blank_spans(work, spans)
     spans = []
     for m in WORD_NUM.finditer(work):
-        key = ({str(word_value(m.group(1)))}, "", _num_parts(work, m.start(), m.end()), _head_words(work, m.end()))
-        items.append((no, "number", m.group(0), key, orig,
-                      _word_unit(work, m.end())))
-        spans.append((m.start(), m.end()))
+        pc = _PCT_AFTER.match(work, m.end())
+        end = pc.end() if pc else m.end()
+        key = ({str(word_value(m.group(1)))}, "", _num_parts(work, m.start(), end),
+               () if pc else _head_words(work, end), ("", False))
+        items.append((no, "percent" if pc else "number", work[m.start():end], key, orig,
+                      None if pc else _word_unit(work, end)))
+        spans.append((m.start(), end))
     for m in FREQ_WORD.finditer(work):
-        key = ({_freq_value(m)}, "", _num_parts(work, m.start(), m.end()), ())
+        key = ({_freq_value(m)}, "", _num_parts(work, m.start(), m.end()), (), ("", False))
         items.append((no, "number", m.group(0), key, orig, "x"))
         spans.append((m.start(), m.end()))
     work = _blank_spans(work, spans)
@@ -4673,7 +4819,11 @@ def _added_values(rewrite, srcs, names, allow, mv):
         if kind == "date" and isinstance(key, list):
             ok = date_ok(key, srcs.dates) or srcs.has_text(item)
         elif kind in ("number", "percent") and isinstance(key, tuple):
-            keys, cur, parts, heads = key
+            keys, cur, parts, heads, zero = key
+            if not srcs.kind_ok(keys, kind == "percent", unit, cur) or not srcs.version_ok(keys, *zero):
+                if not _number_waived(item, allow):
+                    new.append((no, kind, item, line))
+                continue
             # What a number counts is read as verify reads it: "12 new customers" and "12
             # customers" count customers, whichever of them is the source.
             ok = (bool(keys & srcs.numbers) and srcs.currency_ok(keys, cur)
@@ -4698,6 +4848,8 @@ def _added_values(rewrite, srcs, names, allow, mv):
         elif kind == "version":
             # "v2.1" is backed by a source's "Version 2.1".
             ok = srcs.has_text(key) or srcs.has_text("version " + key[1:])
+        elif kind == "name" and _DEG_WORD.get(key.lower()) in srcs.unit_values:
+            ok = True      # "20 degrees Celsius" from "20 \u00b0C"
         elif kind == "name" and " " not in key:
             # "Ad spend: $40k" from "We spent $40k on ads": one word, singular or plural; "Thu"
             # from "Thursday", as "Mar" from "March".
