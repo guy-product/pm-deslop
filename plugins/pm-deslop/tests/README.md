@@ -29,6 +29,7 @@ Every test uses its own temp store: `DESLOP_HOME`, `HOME` and `USERPROFILE` poin
 - `test_regression.py`: all 1,900 rewrite cases, each with its expected result in `verify` and `check`, and no warning ever blocking a receipt
 - `test_invariants.py`: over every text the tests and docs hold, a text checked against itself passes, every refusal prints the flag that clears it, and values traded between or inside table rows are warned, never refused
 - `test_gate.py`: receipts, the send, clipboard and stop gates through `hooks/run.sh`, the ways around the gate, and `run.sh` giving the same answer as the Python hook
+- `test_gate_shapes.py`: more shapes of a clipboard copy, send and write, each with the shape next to it that must still pass, and `run.sh` finding a Python that is new enough
 - `test_draft.py`: `budget`, `verify --draft` and `check --draft` against the draft target, `voice` and `voice measure`, a cut hype title, the interjection fix and the opt-in punctuation rules
 - `test_auto.py`: automatic de-slop, the prompt test, the stop hold read from a transcript, `run.sh prompt` and `stop` with the option off and on
 - `test_learn.py`: the learn loop, from a correction to an error, expiry, retirement, major rules, `learn diff`, the SessionStart hook and the ledger files

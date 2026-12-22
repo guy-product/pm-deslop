@@ -7,6 +7,8 @@ description: Cut a draft hard and strip the AI voice, check its facts against th
 
 The tool is `${CLAUDE_PLUGIN_ROOT}/scripts/deslop.py` (Python 3.10+, standard library only). If that variable is empty, the script sits two folders up from this file, in `scripts/`. Run it with the first of `python3`, `python` or `py -3` that works. Below, `deslop.py` means that command.
 
+The user's pass mark option is `${user_config.pass_mark}`. When that is a number other than 80, add `--pass-mark <that number>` to every `check` and `score`: the script does not see the option.
+
 ## Cut a draft
 
 First decide whose text it is. A draft someone else wrote (an AI draft, text you or a skill wrote in this session, a template, a teammate's text the user hands over to cut) is cut to the draft target: at most 40% of its words unless the config's `draft_target` says otherwise. Chat, email and ticket text too: there is no short-text exception for a draft. The user's own text, lines they wrote and did not hand over, is not cut to a target: change only what they asked for.

@@ -27,12 +27,14 @@ In Claude Code, set the plugin options in `/config` or under `pluginConfigs["pm-
 
 How plugin options and `config.json` combine: Claude Code hands options to the hooks as `CLAUDE_PLUGIN_OPTION_<KEY>`. An option at its default never overrides `config.json`: pm-deslop ignores an option whose value equals its default, and `config.json` decides that key. An option you set to anything else wins over `config.json`. To turn off what `config.json` turns on, change `config.json`.
 
+Claude Code hands the options to hooks only, not to a command Claude or you run. So with `pass_mark` set as an option, the `/deslop` skill and the gate's messages add `--pass-mark` to `check`, and the gate takes no receipt whose score is under it. `disable`, `max_sentence_words` and `max_bullet_words` set as options reach the lint hook only; put them in `config.json` for `check` to follow them too.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `lint_hook` | `false` | After each Write or Edit of a prose file, hand the findings on the changed lines to Claude. Never blocks |
 | `gate` | `false` | Turn on the send gate and the stop gate |
 | `auto` | `false` | Turn on [automatic de-slop](auto.md) |
-| `send_tools` | `(?i)^mcp__(?!(?:.*__)?(?:[a-z0-9]+[_-])?(?:get\|list\|read\|search\|fetch\|find\|query)[_-]).*(send\|post\|reply\|publish\|comment\|message\|forward\|canvas)` | MCP tool names the gate treats as a send (send, post, reply, publish, comment, message, forward, canvas); a tool whose name opens on a read verb (get, list, read, search, fetch, find, query), after its service's name or not, is left out |
+| `send_tools` | `(?i)^mcp__(?!.*__(?:(?!(?:send\|post\|reply\|publish\|forward\|create\|add\|update\|edit\|draft\|schedule)[_-])[a-z0-9]+[_-])?(?:get\|list\|read\|search\|fetch\|find\|query)(?:[_-](?!.*__)\|$)).*(send\|post(?!gres\|hog\|man)\|reply\|publish\|comment\|message\|forward\|canvas)` | MCP tool names the gate treats as a send (send, post, reply, publish, comment, message, forward, canvas); a tool whose own name opens on a read verb (get, list, read, search, fetch, find, query), after its service's name or not, is left out, and a server named for Postgres, PostHog or Postman is not a send word. A read word in the server's name, or after a verb that sends (`send_list_message`), leaves nothing out |
 | `gate_paths` | empty | Prose files Claude writes here need a receipt before the turn ends. Empty, the stop gate holds no file; set `*/drafts/*` to hold every file under a `drafts/` folder |
 | `min_words` | `20` | Shorter outbound text is not gated |
 | `pass_mark`, `max_sentence_words`, `max_bullet_words`, `disable`, `extensions` | | As above. The option `max_sentence_words` sets the config key `max_sentence`, and `max_bullet_words` sets `max_bullet` |

@@ -21,7 +21,12 @@ import sys
 import time
 from contextlib import contextmanager
 
-SEND_TOOLS = r"(?i)^mcp__(?!(?:.*__)?(?:[a-z0-9]+[_-])?(?:get|list|read|search|fetch|find|query)[_-]).*(send|post|reply|publish|comment|message|forward|canvas)"
+# A tool whose own name (after the last "__") opens on a read verb is no send, its service's name
+# before the verb or not ("slack_search_messages"). A read word in the server's name, or after a verb
+# that sends ("send_list_message"), does not count, and "post" in postgres is no send word.
+SEND_TOOLS = (r"(?i)^mcp__(?!.*__(?:(?!(?:send|post|reply|publish|forward|create|add|update|edit|draft|schedule)[_-])"
+              r"[a-z0-9]+[_-])?(?:get|list|read|search|fetch|find|query)(?:[_-](?!.*__)|$))"
+              r".*(send|post(?!gres|hog|man)|reply|publish|comment|message|forward|canvas)")
 
 DEFAULTS = {
     # Scoring and lint limits.
@@ -51,8 +56,8 @@ DEFAULTS = {
     # more (the floor becomes 100 minus this).
     "draft_target": 40,
     # The most words each kind of text may hold, whatever the draft target: budget --kind
-    # prints the lower of the two, and verify --kind and check --kind fail a text more than
-    # 10% over its cap. Plain defaults; set your own from the lengths of texts you sent (deslop.py
+    # prints the lower of the two, and verify --kind and check --kind fail a text over
+    # its cap. Plain defaults; set your own from the lengths of texts you sent (deslop.py
     # voice measure prints the longest). Add a kind by name; 0 turns one off.
     "caps": {"message": 80, "email": 80, "status": 80, "post": 90, "section": 90},
     # Your voice profile: a markdown file you write from your own sent writing (docs/voice.md).
@@ -137,11 +142,12 @@ def common_words() -> frozenset:
     return _COMMON[0]
 
 
-def cli_command() -> str:
+def cli_command(ps=False) -> str:
     """The full command that runs deslop.py from here, for a message a person reads in a hook's
-    deny or notice: a plugin install has no clone, and the script sits in the plugin cache."""
+    deny or notice: a plugin install has no clone, and the script sits in the plugin cache. ps:
+    for PowerShell, which runs a quoted path only after "&"."""
     script = pathlib.Path(__file__).resolve().parent / "deslop.py"
-    return f'"{sys.executable}" "{script}"'
+    return f'{"& " if ps else ""}"{sys.executable}" "{script}"'
 
 
 PLUGIN_JSON = pathlib.Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
@@ -291,7 +297,7 @@ def load(store=None, env=None) -> dict:
     cfg["_errors"] = []
     p = config_path(store)
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8-sig"))     # PowerShell 5.1 writes a BOM
         if isinstance(data, dict):
             _merge(cfg, data)
         else:
@@ -310,6 +316,8 @@ def load(store=None, env=None) -> dict:
                 continue
             try:
                 cfg[key] = coerce(key, v)
+                if key == "pass_mark":
+                    cfg["_pass_mark_option"] = cfg[key]     # hooks see it, check does not
             except ValueError:
                 cfg["_errors"].append(f"plugin option {key}={v!r} is not valid")
     for key in LIST_KEYS | BOOL_KEYS | INT_KEYS:

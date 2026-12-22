@@ -41,6 +41,7 @@ STRONG = re.compile(r"\b(post|message|e-?mail|dm|prd|deck|announcement|status|li
                     r"release notes|changelog|cover letter)\b", re.I)
 CODE = re.compile(r"\b(code|script|function|test|tests|regex|sql|query|json|yaml|config|class|bug|hook|"
                   r"commit|refactor|\w+\.(py|ts|js|sh|json|ya?ml|sql|toml|ps1))\b", re.I)
+REPLY_TO = re.compile(r"\breply\s+(?:to|all)\b", re.I)
 NAMED = re.compile(r"de-?slop|humani[sz]e", re.I)
 RAN = re.compile(r"deslop(?:_\w+)?\.py")
 # Text an agent writes to another agent (a brief, a SendMessage note) stays inside the session.
@@ -63,9 +64,14 @@ SEND_LINE = (f"{LABEL} This ask makes text that leaves the chat. Write it to a f
 
 def is_send_ask(prompt):
     """An ask that makes text for someone else to read. Never one that names deslop, and a code ask
-    only when it also names a post, email or the like."""
+    only when it also names a post, email or the like. "update" and "reply" are both a way of writing
+    and a text: one of them alone is not both ("update the dependencies"), but "reply to Dana" is."""
     p = prompt or ""
-    if NAMED.search(p) or not VERB.search(p) or not NOUN.search(p) or AGENT_ASK.search(p):
+    verbs = {m.group(0).lower() for m in VERB.finditer(p)}
+    nouns = {m.group(0).lower() for m in NOUN.finditer(p)}
+    if NAMED.search(p) or AGENT_ASK.search(p) or not verbs or not nouns:
+        return False
+    if verbs == nouns and len(verbs) == 1 and not REPLY_TO.search(p):
         return False
     return not CODE.search(p) or bool(STRONG.search(p))
 
@@ -168,19 +174,16 @@ def stop_reason(entries, cfg):
     prompt, calls = turn(entries)
     if NAMED.search(prompt or "") or (prompt or "").lstrip().startswith("/"):
         return None  # the pass was asked for by name: the skill runs it, this hook stays out
-    first, files = None, []
-    for i, (name, inp) in enumerate(calls):
+    ran, files = False, []      # files: gated ones written since the last pass
+    for name, inp in calls:
         path = inp.get("file_path") if name in ("Write", "Edit", "MultiEdit") else None
-        if path and _held(path, cfg):
-            first = i if first is None else first
-            if path not in files:
-                files.append(path)
-    if first is None and not is_send_ask(prompt):
+        if _ran(name, inp):
+            ran, files = True, []
+        elif path and path not in files and _held(path, cfg):
+            files.append(path)
+    if not files and (ran or not is_send_ask(prompt)):
         return None
-    after = calls[first:] if first is not None else calls
-    if any(_ran(n, i) for n, i in after):
-        return None
-    if first is None and any(n in AGENT_TOOLS for n, _ in calls):
+    if not files and any(n in AGENT_TOOLS for n, _ in calls):
         return None  # the drafted text went to agents (a brief, a SendMessage note), not out of the chat
     if files:
         return (f"{LABEL} {', '.join(files)} leaves the chat and has not had the de-slop pass. Run the deslop "
