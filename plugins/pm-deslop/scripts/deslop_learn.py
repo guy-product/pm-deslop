@@ -60,8 +60,9 @@ How a rule leaves:
   - learn drop removes a learned phrase and holds it.
 
 The corrections log is a ledger: once a day, rows older than 90 days that no live or held rule
-uses move, byte for byte, to corrections-archive-<YYYY>.jsonl beside it. A line that does not
-parse is moved, byte for byte, to <file>.bad when the file is next rewritten, and a learned.json
+uses move, byte for byte, to corrections-archive-<YYYY>.jsonl beside it. Hit and override rows older
+than a year (or than expire_days or window_days, when longer) move to hits-archive-<YYYY>.jsonl and
+overrides-archive-<YYYY>.jsonl. A line that does not parse is moved, byte for byte, to <file>.bad when the file is next rewritten, and a learned.json
 that does not parse is copied to learned.json.bad-<hash> before it is replaced. Writes take a lock
 file, <store>/.lock. Nothing is deleted.
 """
@@ -124,6 +125,33 @@ def _today(s=None):
 
 def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.casefold()).strip("-") or "phrase"
+
+
+def _free_slug(data, phrase):
+    """The phrase's slug, numbered when another phrase holds it ("touch base" and "touch-base"), so a
+    rule name, its hits and its retire command mean one phrase. A phrase gets its own old slug back."""
+    taken = {}
+    for e in data.get("patterns", []) + data.get("retired", []) + data.get("expired", []):
+        if e.get("slug"):
+            taken.setdefault(e["slug"], set()).add(_key(e.get("word", "")))
+    base, n = _slug(phrase), 1
+    slug = base
+    while taken.get(slug, {_key(phrase)}) != {_key(phrase)}:
+        n += 1
+        slug = f"{base}-{n}"
+    return slug
+
+
+def _key(phrase):
+    """One phrase, however it is typed: case and curly apostrophes folded, as lint folds them."""
+    return L.fold_apostrophes(str(phrase or "")).casefold()
+
+
+def _states_rule(row):
+    """You stated this correction as a rule: --rule, or words such as "never". The words of a learn diff
+    row are the draft's, not yours."""
+    return bool(row.get("rule")) or (row.get("source") != EDIT and
+                                     RULE_STATEMENT.search(L.fold_apostrophes(str(row.get("quote") or ""))) is not None)
 
 
 def _write(path, text):
@@ -232,11 +260,15 @@ _NA = r"(?![\w/`\]-]|\.\w)"
 def pattern_for(phrase):
     """A literal phrase as a guarded pattern: no match inside a path, slug, code span or longer
     word. Whitespace runs match any whitespace; a trailing letter may take a plural s."""
-    ws = phrase.split()
+    ws = L.fold_apostrophes(phrase).split()     # lint folds the text before a rule runs
     body = r"\s+".join(re.escape(w) for w in ws)
     if ws and ws[-1][-1:].isalpha():
         body += "s?"
     return _NP + body + _NA
+
+
+def _mask(text):
+    return L.fold_apostrophes(L.mask(text))
 
 
 def check_pattern(pattern):
@@ -250,7 +282,7 @@ def check_pattern(pattern):
 def cases_for(phrase, pattern, quote):
     rx = re.compile(pattern, re.I)
     hit = [f"We use {phrase} here."]
-    if quote and rx.search(L.mask(quote)):
+    if quote and rx.search(_mask(quote)):
         hit.append(quote)
     miss = [f"See `{phrase}` in the code.", f"The pre{phrase.replace(' ', '')}x value."]
     return {"hit": hit, "miss": miss}
@@ -260,10 +292,10 @@ def verify_cases(pattern, cases):
     rx = re.compile(pattern, re.I)
     out = []
     for t in cases.get("hit", []):
-        if not rx.search(L.mask(t)):
+        if not rx.search(_mask(t)):
             out.append(f"hit case does not hit: {t!r}")
     for t in cases.get("miss", []):
-        m = rx.search(L.mask(t))
+        m = rx.search(_mask(t))
         if m and L.MASK not in m.group(0):
             out.append(f"near miss hits: {t!r}")
     return out
@@ -284,6 +316,13 @@ def already_caught(phrase, rules=None):
         if target in _fold(f.get("match", "")):
             return f["rule"]
     return None
+
+
+def running_defaults(cfg):
+    """The shipped rules that run for this config, as it changes them: a rule you switched off or
+    retired catches nothing."""
+    shipped = {r.name for r in L.builtin_rules(optional=True)}
+    return [r for r in L.load_rules(cfg, cfg.get("_store"), learned=False) if r.name in shipped]
 
 
 def phrase_problem(phrase, max_words):
@@ -335,7 +374,7 @@ def corpus_hit(pattern, cfg):
             text = f.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        masked = L.mask(text)
+        masked = _mask(text)
         for m in rx.finditer(masked):
             if L.MASK in m.group(0):
                 continue
@@ -403,8 +442,9 @@ def add(cfg, phrase, quote="", say="", rule=False, source="chat", today=None, ex
     rows = read_rows(p)
     key = (lambda r: r.get("where") == row.get("where")) if source == EDIT else \
         (lambda r: r.get("quote", "") == quote)
-    if any(r.get("phrase", "").casefold() == phrase.casefold() and key(r) and not r.get("expired")
-           for r in rows):
+    # The same words said again with --rule are news: they make the warning an error.
+    if any(_key(r.get("phrase")) == _key(phrase) and key(r) and not r.get("expired")
+           and (r.get("rule") or not rule) for r in rows):
         return 0, f"add: already logged: {phrase!r}"
     _append(p, row)
     return 0, f"add: logged {phrase!r} ({row['date']}, {source})"
@@ -415,7 +455,7 @@ def _sightings(rows):
     for i, r in enumerate(rows):
         q = " ".join(str(r.get("quote") or "").split()).casefold()
         keys.add(q or f"row-{i}-{r.get('date', '')}")
-    stated_rule = any(r.get("rule") or RULE_STATEMENT.search(str(r.get("quote") or "")) for r in rows)
+    stated_rule = any(map(_states_rule, rows))
     return ("error" if len(keys) >= ERROR_SIGHTINGS or stated_rule else "warning"), len(keys)
 
 
@@ -434,20 +474,22 @@ def promote(cfg, today=None):
     today = _today(today).isoformat()
     rows = [r for r in read_rows(P["corrections"]) if not r.get("expired")]
     data = load_patterns(P["learned"])
-    known = {e["word"].casefold() for e in data["patterns"]}
-    held = {r.get("phrase", "").casefold() for r in rows if r.get("hold")}
+    known = {_key(e["word"]) for e in data["patterns"]}
+    held = {_key(r.get("phrase")) for r in rows if r.get("hold")}
     promoted, upgraded, skipped, waiting = [], [], [], []
     groups = {}
     for r in rows:
         p = (r.get("phrase") or "").strip()
         if p:
-            groups.setdefault(p.casefold(), []).append(r)
+            groups.setdefault(_key(p), []).append(r)
 
     for e in data["patterns"]:
-        mine = groups.get(e["word"].casefold(), [])
+        mine = groups.get(_key(e["word"]), [])
         dates = [r.get("date", "") for r in mine if r.get("date")]
         if dates:
             e["last_correction"] = max(dates + [e.get("last_correction", "")])
+        if any(map(_states_rule, mine)):
+            e["stated"] = True      # a later "never" counts as much as a first one
         if e.get("level") != "warning" or not str(e.get("level_source", "")).startswith(ONE_SIGHTING):
             continue
         level, n = _sightings([r for r in mine if r.get("source") != EDIT])
@@ -459,7 +501,7 @@ def promote(cfg, today=None):
             e.pop("level_source", None)
             upgraded.append(e)
 
-    defaults = L.builtin_rules()
+    defaults = running_defaults(cfg)
 
     def refusal(phrase):
         # Checked before a phrase is told it is waiting, so nothing waits for a promote that
@@ -504,11 +546,11 @@ def promote(cfg, today=None):
             f, n_line, line = hit
             skipped.append((phrase, f"fires on your accepted text ({f.name}:{n_line}: {line!r})"))
             continue
-        entry = {"word": phrase, "slug": _slug(phrase), "pattern": pattern, "say": say or "the plain word",
+        entry = {"word": phrase, "slug": _free_slug(data, phrase), "pattern": pattern, "say": say or "the plain word",
                  "level": level, "added": today, "corrected": first.get("date", ""),
                  "last_correction": max(r.get("date", "") for r in rs), "quote": quote,
                  "source": first.get("source", "chat"), "sightings": n, "cases": cases}
-        if any(r.get("rule") or RULE_STATEMENT.search(str(r.get("quote") or "")) for r in stated):
+        if any(map(_states_rule, stated)):
             entry["stated"] = True
         if level == "warning":
             entry["level_source"] = ONE_SIGHTING + (": an error once a second correction names it" if stated else
@@ -539,7 +581,7 @@ def _hold(cfg, phrase, why):
         rows = read_rows(p)
         hit = False
         for r in rows:
-            if r.get("phrase", "").casefold() == phrase.casefold() and not r.get("hold"):
+            if _key(r.get("phrase")) == _key(phrase) and not r.get("hold"):
                 r["hold"] = why
                 hit = True
         if hit:
@@ -551,7 +593,7 @@ def drop(cfg, phrase, why="", today=None):
     P = paths(cfg.get("_store"))
     data = load_patterns(P["learned"])
     before = len(data["patterns"])
-    data["patterns"] = [e for e in data["patterns"] if e["word"].casefold() != phrase.casefold()]
+    data["patterns"] = [e for e in data["patterns"] if _key(e["word"]) != _key(phrase)]
     if len(data["patterns"]) != before:
         save_patterns(P["learned"], data)
     held = _hold(cfg, phrase, f"dropped {_today(today).isoformat()}" + (f": {why}" if why else ""))
@@ -574,11 +616,13 @@ def restore(cfg, name, today=None):
         if not back:
             return False
         data["retired"] = [r for r in data["retired"] if r not in back]
-        data["patterns"].append(dict(back[-1]["entry"], restored=_today(today).isoformat()))
+        # Every phrase the name covers comes back: a store from before slugs were unique can hold two.
+        words = {_key(r["word"]): r["entry"] for r in back}
+        data["patterns"] += [dict(e, restored=_today(today).isoformat()) for e in words.values()]
         with store_lock(cfg.get("_store")):
             rows = read_rows(P["corrections"])
             for r in rows:
-                if r.get("phrase", "").casefold() == back[-1]["word"].casefold() and \
+                if _key(r.get("phrase")) in words and \
                         str(r.get("hold", "")).startswith("retired"):
                     r.pop("hold")
             write_rows(P["corrections"], rows)
@@ -617,7 +661,7 @@ def _last_hit(path):
 
 def is_stated(e):
     """A learned rule you stated ("never ...", "always ...", --rule), not one inferred."""
-    return bool(e.get("stated")) or RULE_STATEMENT.search(str(e.get("quote") or "")) is not None
+    return bool(e.get("stated")) or _states_rule({"quote": e.get("quote"), "source": e.get("source")})
 
 
 def expire(cfg, today=None):
@@ -646,11 +690,11 @@ def expire(cfg, today=None):
         data["patterns"] = keep
         data.setdefault("expired", []).extend(gone)
         save_patterns(P["learned"], data)
-        words = {g["word"].casefold() for g in gone}
+        words = {_key(g["word"]) for g in gone}
         with store_lock(cfg.get("_store")):
             rows = read_rows(P["corrections"])
             for r in rows:
-                if r.get("phrase", "").casefold() in words and not r.get("expired"):
+                if _key(r.get("phrase")) in words and not r.get("expired"):
                     r["expired"] = day.isoformat()
             write_rows(P["corrections"], rows)
     return [g["word"] for g in gone]
@@ -686,16 +730,19 @@ def retire_candidates(cfg, today=None):
 
 
 def major_rules(cfg):
-    """The names of the major rules: a default rule whose level is in learn.major_levels, plus
+    """The names of the major rules: a default rule whose level is in learn.major_levels, as shipped
+    or as a preset or a rules file sets it, plus
     any rule a rules file or learned.json marks "major": true, minus any marked "major": false."""
     store = cfg.get("_store")
     levels = set(cfg["learn"].get("major_levels", ["error"]))
+    shipped = {r.name: r.level for r in L.builtin_rules(optional=True)}
     out = {r.name for r in L.builtin_rules() if r.level in levels}
     for e in load_patterns(paths(store)["learned"])["patterns"]:
         if e.get("major") is True:
             out.add("learned:" + e.get("slug", ""))
     for name, spec in L.load_specs(L.rule_files(cfg, store)).items():
-        if spec.get("major") is True:
+        if spec.get("major") is True or (name in shipped and spec.get("level", shipped[name]) in levels
+                                         and spec.get("major") is not False):
             out.add(name)
         elif spec.get("major") is False:
             out.discard(name)
@@ -740,11 +787,12 @@ def _retire_one(cfg, data, rule, why):
         return False
     if rule.startswith("learned:"):
         slug = rule[len("learned:"):]
-        entry = next(e for e in data["patterns"] if e.get("slug") == slug)
+        gone = [e for e in data["patterns"] if e.get("slug") == slug]
         data["patterns"] = [e for e in data["patterns"] if e.get("slug") != slug]
-        data.setdefault("retired", []).append({"word": entry["word"], "slug": slug, "why": why, "entry": entry})
+        data.setdefault("retired", []).extend({"word": e["word"], "slug": slug, "why": why, "entry": e} for e in gone)
         save_patterns(P["learned"], data)
-        _hold(cfg, entry["word"], why)
+        for e in gone:
+            _hold(cfg, e["word"], why)
     else:
         data.setdefault("retired_rules", []).append({"name": rule, "why": why})
         save_patterns(P["learned"], data)
@@ -890,7 +938,7 @@ def archive(cfg, today=None):
     if not ledger.exists():
         return 0
     day = _today(today)
-    in_use = {e.get("word", "").casefold() for e in load_patterns(P["learned"])["patterns"]}
+    in_use = {_key(e.get("word")) for e in load_patterns(P["learned"])["patterns"]}
     with store_lock(cfg.get("_store")):
         return _archive(ledger, day, in_use)
 
@@ -907,7 +955,7 @@ def _archive(ledger, day, in_use):
         except (ValueError, AttributeError):
             live.append(line)
             continue
-        used = row.get("hold") or str(row.get("phrase", "")).strip().casefold() in in_use
+        used = row.get("hold") or _key(row.get("phrase")).strip() in in_use
         if when >= cutoff or used:
             live.append(line)
         else:
@@ -923,13 +971,19 @@ def _archive(ledger, day, in_use):
 
 
 def rotate_hits(cfg, today=None):
+    """Move hit and override rows past HITS_DAYS, or past the longest window a rule is judged over, to
+    the yearly archive beside each log."""
     P = paths(cfg.get("_store"))
-    cutoff = _today(today) - dt.timedelta(days=HITS_DAYS)
+    lc = cfg["learn"]
+    cutoff = _today(today) - dt.timedelta(days=max(HITS_DAYS, lc["expire_days"], lc["window_days"]))
     for key in ("hits", "overrides"):
         with store_lock(cfg.get("_store")):
             rows = read_rows(P[key])
             kept = [r for r in rows if (_date(r) or cutoff) >= cutoff]
             if len(kept) != len(rows):
+                for r in rows:
+                    if _date(r) and _date(r) < cutoff:
+                        _append(archive_path(P[key], _date(r).year), r)
                 write_rows(P[key], kept)
 
 
@@ -1014,12 +1068,12 @@ def review(cfg, today=None):
 def waiting_lines(cfg, data, rows):
     """One line per phrase learn diff has seen that is not a rule yet, with what promote would
     really do with it: wait for more kept texts, or refuse it (and why). Same checks as promote."""
-    live = {e["word"].casefold() for e in data["patterns"]}
+    live = {_key(e["word"]) for e in data["patterns"]}
     groups = {}
     for r in rows:
         p = (r.get("phrase") or "").strip()
         if p and not r.get("expired"):
-            groups.setdefault(p.casefold(), []).append(r)
+            groups.setdefault(_key(p), []).append(r)
     defaults, out = None, []
     for key in sorted(groups):
         rs = groups[key]
@@ -1028,7 +1082,7 @@ def waiting_lines(cfg, data, rows):
         phrase = rs[0]["phrase"].strip()
         why = phrase_problem(phrase, cfg["learn"]["max_phrase_words"])
         if not why:
-            defaults = defaults if defaults is not None else L.builtin_rules()
+            defaults = defaults if defaults is not None else running_defaults(cfg)
             caught = already_caught(phrase, defaults)
             why = f"already caught by {caught}" if caught else ""
         if why:
@@ -1196,6 +1250,8 @@ def main(argv=None):
             print(f"learn: --today {a.today!r} is not YYYY-MM-DD", file=sys.stderr)
             return 2
     cfg = C.load(a.store)
+    for e in cfg["_errors"]:
+        print(f"learn: {e}", file=sys.stderr)
     try:
         print_maintain(maintain(cfg, a.today, force=a.cmd == "maintain"))
     except Exception as e:  # noqa: BLE001  upkeep never stops a learn command
@@ -1235,7 +1291,7 @@ def main(argv=None):
         return 0
     if a.cmd == "accept":
         texts = []
-        for f in a.files:
+        for f in L.expand_files(a.files):
             try:
                 texts.append((f, pathlib.Path(f).read_text(encoding="utf-8")))
             except (OSError, UnicodeDecodeError) as e:
