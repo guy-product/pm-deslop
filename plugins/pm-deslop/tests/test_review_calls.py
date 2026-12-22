@@ -3,6 +3,7 @@ and must stay so.
 Run: python -I tests/test_review_calls.py"""
 from __future__ import annotations
 
+import ast
 import json
 import pathlib
 import sys
@@ -290,6 +291,54 @@ class NotAll(unittest.TestCase):
         for unit, count in (("Not all plans include SSO. ", 7000), ("not ", 50000), ("not all ", 25000)):
             with self.subTest(unit=unit):
                 T.assert_fast(self, lambda n: work(unit, n), count, 10.0, unit)
+
+
+class NumberSentences(unittest.TestCase):
+    """The number checks end a sentence their own way: at "3." before a line end, and not at a colon."""
+
+    def test_a_list_mark_before_the_line_end_counts_nothing(self):
+        before, after = "1. Fix 2 bugs\n3.", "1. Ship the export\n2. Fix 2 bugs\n3. Hire 3 people\n"
+        self.assertTrue(F.verify(before, after, floor=0)[0])
+        self.assertEqual(F.added(after, F.Sources([before])), [])
+
+    def test_a_day_after_a_label_backs_no_invented_count(self):
+        before = "Press briefing with 3 analysts (owner: Ines, due May 7)"
+        got = F.added(before + ". Error rate stays low for 7 days.", F.Sources([before]))
+        self.assertIn("7 days", [str(v) for _no, _k, v, _l in got])
+
+
+class NamesSetOnce(unittest.TestCase):
+    """A second assignment of a module-level name replaces the first for every function that reads it."""
+    MEANT = set()       # (file, name) of a name set twice on purpose
+
+    @staticmethod
+    def names(tree):
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield n.name, n.lineno
+            elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+                for target in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                    for x in ast.walk(target):
+                        if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store):
+                            yield x.id, n.lineno
+
+    def twice(self, source):
+        seen, out = {}, []
+        for name, line in self.names(ast.parse(source)):
+            if name in seen:
+                out.append((name, seen[name], line))
+            seen[name] = line
+        return out
+
+    def test_no_script_sets_a_name_twice(self):
+        for p in sorted(T.SCRIPTS.glob("*.py")):
+            with self.subTest(file=p.name):
+                self.assertEqual([x for x in self.twice(p.read_text(encoding="utf-8"))
+                                  if (p.name, x[0]) not in self.MEANT], [])
+
+    def test_the_reader_sees_a_second_one(self):
+        self.assertEqual(self.twice("A = 1\nB, C = 2, 3\ndef B():\n    A = 2\nA = 4\nx = {}\nx[A] = 1\n"),
+                         [("B", 2, 3), ("A", 1, 5)])
 
 
 class SpeedHelper(unittest.TestCase):

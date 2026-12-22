@@ -3663,7 +3663,7 @@ _UNIVERSAL = {"all", "every", "always"}
 _UNIVERSAL_SAID = _UNIVERSAL | {"each"}
 _HEDGED = re.compile(r"(?i)(?:\bnot|\bcannot|n['\u2019]t)\b[^.!?\n]{0,80}?\s(?:all|every|always)\b")
 # A sentence runs over a line end, not into the next block.
-_SENT_END = re.compile(r"([.!?;:](?=[\s\"')\]\u201d*_]|$)|\n(?=[ \t]*(?:\n|[-*+|#>]|\d+[.)][ \t]))|\|)")
+_CLAIM_SENT_END = re.compile(r"([.!?;:](?=[\s\"')\]\u201d*_]|$)|\n(?=[ \t]*(?:\n|[-*+|#>]|\d+[.)][ \t]))|\|)")
 _PART_WORDS = {"some", "most", "many", "few", "several", "certain", "sometimes", "usually", "often", "mostly",
                "rarely", "partly", "only"}
 # Words that narrow a universal: "all plans except Free", "always finishes when retries are on".
@@ -3694,7 +3694,7 @@ class _Said:
 @_once
 def _sentences(text):
     """[(sentence, its end mark, its words in lower case)], the ones with no word left out."""
-    parts = _SENT_END.split(text)
+    parts = _CLAIM_SENT_END.split(text)
     cut = ((s, e, [w.lower() for w in _ALPHA_WORD.findall(s)]) for s, e in zip(parts[::2], parts[1::2] + [""]))
     return [c for c in cut if c[2]]
 
