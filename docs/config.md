@@ -7,13 +7,13 @@
 | `pass_mark` | `80` | Score a text needs, with no error-level finding, to pass |
 | `max_sentence`, `max_bullet` | `30`, `40` | Word limits |
 | `disable` | `[]` | Rules to skip |
-| `allow` | `{}` | `{"rule": ["regex"]}`: a match whose text matches is cleared |
+| `allow` | `{}` | `{"rule": ["regex"]}`: a match whose text matches is cleared. It covers the phrase and pattern rules and `scene-opener`. The other structural rules (`long-sentence`, `even-length` and the like) and `names` have no phrase to match, so naming one prints an error: put it in `disable` instead |
 | `rules_files` | `[]` | More rule files |
 | `presets` | `[]` | Rule presets shipped in `rules/presets/`: `["strict"]` turns on the bullet rules and the broad AI-tell rules, and makes two em dashes an error |
 | `names` | `[]` | Name sets: `{"canonical": "...", "aliases": ["..."], "case_sensitive": false, "note": "..."}` |
 | `known_names` | `[]` | Names the fact checks count even at the start of a sentence |
 | `floor` | `0` (off) | Percent of prose words a rewrite must cut. Set `15` for a house style where every pass must shorten the text; a targeted edit then needs `--floor 0` |
-| `draft_target` | `40` | The most a rewrite of a draft someone else wrote may keep, as a percent of its words. `budget` prints the word count it allows; `verify --draft` and `check --draft` fail a cut that keeps more |
+| `draft_target` | `40` | The most a rewrite of a draft someone else wrote may keep, as a percent of its words. `budget` prints the word count it allows; `verify --draft` and `check --draft` fail a cut that keeps more. When `budget --facts` lifts the budget over this target, check with the `--floor 0 --cap N` it prints, not `--draft` |
 | `caps` | `{"message": 80, "email": 80, "status": 80, "post": 90, "section": 90}` | The most words each kind of text may hold. `budget --kind K` prints the lower of the cap and the draft target; `verify --kind K` and `check --kind K` fail a text over its cap, counted on the whole text, whatever the floor. `budget --facts` lifts the budget to 8 words a fact when the cap is too small for the fact list. Plain defaults: set yours from the longest texts you sent of each kind (`deslop.py voice measure`). Add a kind by name; `0` turns one off. `--cap N` sets one for a single run |
 | `voice_profile` | empty | Path to your [voice profile](voice.md). `deslop.py voice` prints it; the `/deslop` skill reads it before a rewrite |
 | `auto` | `false` | [Automatic de-slop](auto.md): an ask for text to send gets a line telling Claude to run `/deslop` on it, and such a turn is held once when the pass did not run |

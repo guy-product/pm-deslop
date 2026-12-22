@@ -26,7 +26,7 @@ The fact checks compare tokens, not meaning. A sentence cut whole with no number
 9. With the plugin's `gate` option on, hooks hold a send or the end of a turn until the text has a receipt. With `auto` on, an ask for text to send gets the pass without being asked ([Automatic de-slop](auto.md)).
 10. Your corrections become rules; your overrides retire them.
 
-What is never checked or changed: fenced code, YAML front matter, inline code, link targets, URLs, `>` blockquote lines and the words inside double quotes. Quoted text is somebody's own words.
+What is never checked or changed: fenced code, YAML front matter, inline code, link targets, URLs, `>` blockquote lines and the words inside double quotes. Quoted text is somebody's own words. A quotation that runs over a line end, inside one paragraph, is never changed by `fix`, but the lint still reads it: one stray quote mark would otherwise hide the whole paragraph.
 
 ## Commands
 
@@ -57,7 +57,7 @@ Check options:
 - With neither, no fact check runs: check prints `facts: NOT RUN` and marks the receipt lint only. Set `require_facts` to refuse such a receipt
 - `--allow-drop "<exact fact>"` lets one fact go on purpose and lists it. For a negation you changed on purpose, give the verb with what it acts on, as the refusal prints it (`--allow-drop "support sso"`): it clears that negation in both fact checks. The verb alone clears nothing when it has an object
 - `--grew "<why>"` skips the floor when you asked for more content
-- `--draft` sets the floor to 100 minus the draft target (60% by default): a rewrite of a draft someone else wrote must keep at most the draft target of its words. `verify` takes it too
+- `--draft` sets the floor to 100 minus the draft target (60% by default): a rewrite of a draft someone else wrote must keep at most the draft target of its words. `verify` takes it too. When `budget --facts` lifted the budget over the draft target, pass the flags it prints, `--floor 0 --cap N`, in place of `--draft`: a text inside that budget passes
 - `--floor N` and `--pass-mark N` override the config. The floor is off (`0`) by default; set `"floor": 15` in `config.json` if every pass must shorten the text. With a floor on, a targeted edit you asked for (one phrase swapped) still passes with `--floor 0`; never cut text you were not asked to cut just to clear the floor
 
 For CI or a pre-commit hook, `deslop.py score --pass-mark 85 docs/*.md` exits 1 when any file fails.
