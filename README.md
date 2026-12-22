@@ -29,7 +29,7 @@ Every command and its output: [docs/example.md](docs/example.md).
 
 ## Try it (5 minutes)
 
-Needs Claude Code 2.1.292 or later for the plugin, or Python 3.10 or later and git for the CLI. Install the plugin:
+Needs Python 3.10 or later, with Claude Code 2.1.292 or later for the plugin, or git for the CLI. Install the plugin:
 
 ```bash
 claude plugin install pm-deslop --marketplace guyproductmanagement-lab/pm-deslop

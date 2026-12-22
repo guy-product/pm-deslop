@@ -55,7 +55,7 @@ Check options:
 - `--before FILE` runs verify and the added-fact check against the draft
 - `--source FILE` adds a source for the added-fact check; repeat it for each file
 - With neither, no fact check runs: check prints `facts: NOT RUN` and marks the receipt lint only. Set `require_facts` to refuse such a receipt
-- `--allow-drop "<exact fact>"` lets one fact go on purpose and lists it. For a negation you changed on purpose, give the word (`--allow-drop support`): it clears that negation in both fact checks
+- `--allow-drop "<exact fact>"` lets one fact go on purpose and lists it. For a negation you changed on purpose, give the verb with what it acts on, as the refusal prints it (`--allow-drop "support sso"`): it clears that negation in both fact checks. The verb alone clears nothing when it has an object
 - `--grew "<why>"` skips the floor when you asked for more content
 - `--draft` sets the floor to 100 minus the draft target (60% by default): a rewrite of a draft someone else wrote must keep at most the draft target of its words. `verify` takes it too
 - `--floor N` and `--pass-mark N` override the config. The floor is off (`0`) by default; set `"floor": 15` in `config.json` if every pass must shorten the text. With a floor on, a targeted edit you asked for (one phrase swapped) still passes with `--floor 0`; never cut text you were not asked to cut just to clear the floor

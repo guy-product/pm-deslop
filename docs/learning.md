@@ -4,10 +4,10 @@ Everything lives in `~/.deslop/`:
 
 - `corrections.jsonl`: what you corrected
 - `learned.json`: the live rules
-- `hits.jsonl` and `overrides.jsonl`: counts only, no text
+- `hits.jsonl` and `overrides.jsonl`: counts only, no text; rows over a year old move to `hits-archive-<YYYY>.jsonl` and `overrides-archive-<YYYY>.jsonl`
 - `proposals.json`: major rules waiting for your answer; absent when none waits
 - `accepted/`: your own writing
-- `receipts/`: one file per checked text, holding salted hashes and which checks ran, no plain text
+- `receipts/`: one file per checked text, holding salted hashes, the file's path, the score and which checks ran, none of the text
 - `salt`: a random key made once per store; every receipt hash is keyed with it, so a short line cannot be guessed back from its hash. A receipt from an older version that held the text is rewritten as hashes the first time it is read; one of unsalted hashes is not read, so that text needs check again
 
 To learn from a correction you state: say Claude wrote "Let's touch base on Monday" and you replied "say talk instead of touch base". The skill then runs:
@@ -48,7 +48,7 @@ How a rule leaves:
 - Retirement applies to default rules too; `learn restore --rule NAME` brings one back and resets its overrides
 - Drop: `learn drop --phrase "touch base"` removes a learned rule and holds it for good
 
-`learn review` prints one line per learned rule: hits, overrides, days to expiry (or "stated, does not expire" for a rule you stated) and the drop command. It also lists default rules with overrides and the bar they must meet; a major rule is proposed at that bar, not retired. It lists each phrase `learn diff` is still waiting on, and each one promote refused, with why. Upkeep runs once a day on its own: expiry, retirement, and moving old unused corrections to `corrections-archive-<YYYY>.jsonl`. A log line that does not parse moves, byte for byte, to `<file>.bad`, and a `learned.json` that does not parse is copied to `learned.json.bad-<hash>` before it is replaced. Writes take a lock file, `.lock`, so two runs at once do not lose a row. Nothing is deleted.
+`learn review` prints one line per learned rule: hits, overrides, days to expiry (or "stated, does not expire" for a rule you stated) and the drop command. It also lists default rules with overrides and the bar they must meet; a major rule is proposed at that bar, not retired. It lists each phrase `learn diff` is still waiting on, and each one promote refused, with why. Upkeep runs once a day on its own: expiry, retirement, and moving old unused corrections to `corrections-archive-<YYYY>.jsonl` and old hits and overrides to `hits-archive-<YYYY>.jsonl` and `overrides-archive-<YYYY>.jsonl`. A log line that does not parse moves, byte for byte, to `<file>.bad`, and a `learned.json` that does not parse is copied to `learned.json.bad-<hash>` before it is replaced. Writes take a lock file, `.lock`, so two runs at once do not lose a row. Nothing is deleted.
 
 ## Major rules
 
