@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.2 (2026-12-22)
+
+Fixes from a full review: changed facts that passed, `fix` edits that broke text, and copies the gate misread.
+
+**Run `check` again on texts you already checked.** Receipts now compare case, and older ones are not read.
+
+- Fact checks see more changes: scale, percent, currency after the number, comparison signs, billing terms, spelled numbers, slash dates, and names with accents or a lower-case first letter
+- "Not all", "not every" and "not always" that lose their "not" are refused
+- `verify` refuses a quarter or half whose year changed, though the old year stands elsewhere
+- A date several items share, given to fewer of them while another date gains one, is listed under CHECK THESE BY HAND
+- `fix` leaves an em dash it cannot read alone, changes a pair of dashes together, keeps `iOS` and `npm` as written, and never touches code, link targets or a quotation that wraps over a line end
+- `fix --lines` changes only those lines, and each line keeps its own line end
+- `allow` clears `scene-opener`, and prints an error on a rule with no phrase to match
+- The learning loop archives old hits instead of deleting them, and gives each learned phrase its own rule name
+- A `config.json` that cannot be read is named by every command, and `check` writes no receipt until it is fixed. A byte order mark in it is fine
+- A failed `check` removes the receipt an earlier check wrote for the same text. Receipts no longer keep the words of `--grew` and `--allow-drop`
+- The gate reads more shapes of a clipboard copy, and no longer refuses a checked file copied with `cp`, `dd` or `install`
+- `auto` holds a gated file written again after the pass, and one written after any slash command that does not name deslop
+- The hooks pass over a Python older than 3.10 when a newer one is there
+- The `/deslop` skill checks a budget the fact list lifted with `--floor 0 --cap`, not `--draft`
+
 ## 0.3.1 (2026-12-19)
 
 Tighter without clipping, and clear on what the reader must do.
