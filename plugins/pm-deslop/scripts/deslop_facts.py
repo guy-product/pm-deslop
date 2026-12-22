@@ -105,6 +105,12 @@ NUM_CORE = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+"
 _CUR_SIGNS = "$\u20ac\u00a3\u00a5"
 
 
+# "US$49", "A$49", "HK$49": a dollar that names its country is a currency of its own. A spreadsheet
+# cell ("=A$1", "A$1:C$9") and a variable ("path$2") are no price.
+_COUNTRY = r"(?:(?<![=:!])(?P<cc>US|CA|C|AU|A|HK|NZ|SG|S)(?=\$[ \t]?\.?\d(?!\d*:\$?[A-Z])))?"
+_COUNTRY_SAME = {"CA": "C", "AU": "A", "SG": "S"}
+
+
 def _number_rx(core):
     """A number with what makes it this number and not another: a sign glued to it ("-2%",
     "+$500", "\u00b12"), a currency before it ("$5", "USD 5"), a percent, a suffix glued to it
@@ -113,7 +119,8 @@ def _number_rx(core):
     is no sign: "3-5" is a range and "ABC-123" an id."""
     return re.compile(
         rf"(?<![\w.,$\u20ac\u00a3\u00a5])(?:(?P<cw>USD|EUR|GBP|JPY)[ \t]?)?"
-        r"(?P<sign>[-+\u2212\u2013\u00b1](?=(?:[$\u20ac\u00a3\u00a5][ \t]?)?\.?\d))?"
+        r"(?P<sign>[-+\u2212\u2013\u00b1](?=(?:(?:[A-Z]{1,2}(?=\$))?[$\u20ac\u00a3\u00a5][ \t]?)?\.?\d))?"
+        + _COUNTRY +
         r"(?:(?P<cur>[$\u20ac\u00a3\u00a5])[ \t]?)?"
         rf"(?P<core>{core})"
         r"(?P<pct>[ \t]?(?:%|percent\b|per[ \t]cent\b))?"
@@ -1163,7 +1170,7 @@ _CMP_TRAIL = re.compile(r"\+(?![\w$])|[ \t]+(?:or|and)[ \t]+(?:(more|later|above
                         r"(less|fewer|earlier|below|lower|older|under))\b", re.I)
 # "from 31% to 38%": the low end of "X to Y" is its "from".
 _TO_NEXT = re.compile(r"[ \t]+to[ \t]+(?:(?i:version|ver\.?|release)[ \t]+|[vV](?=\d))?"
-                      r"[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d")
+                      r"(?:[A-Z]{1,2}(?=\$))?[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d")
 _VERSION_WORDS = {"version", "versions", "ver", "v", "release"}
 # Speed and length words are left out: "12% longer" and "12 percent slower" say the same thing.
 _CMP_DOWN = {"lower", "less", "cheaper", "fewer", "smaller"}
@@ -1182,7 +1189,7 @@ _PRICE_FLOOR = {("start", "at"), ("starts", "at"), ("starting", "at"), ("started
                 ("starts", "from")}
 # "4 minutes, down from 19", "12% up from 9%": the number before "from" is the "to" end.
 _FROM_NEXT = re.compile(r"(?:[ \t]+[A-Za-z][A-Za-z'-]*){0,3}(?:,[ \t]*(?:(?:up|down)[ \t]+)?|[ \t]+(?:up|down)[ \t]+)"
-                        r"from[ \t]+[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d", re.I)
+                        r"from[ \t]+(?:[A-Z]{1,2}(?=\$))?[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d", re.I)
 _PREV_TOK = re.compile(r"[A-Za-z]+|~")
 _PREV_STOP = re.compile(r"[.!?;:|\n(]")
 _RATE_TOK = re.compile(r"/|\d[\d.,]*|[A-Za-z][A-Za-z'’-]*")
@@ -1234,7 +1241,7 @@ def _lone_from(text, start):
     post = text[start:start + 120]
     stop = _SENT_END.search(post)
     post = post[:stop.start()] if stop else post
-    if re.search(r"(?i)\b(?:to|through|until|till)[ \t]+[$\u20ac\u00a3\u00a5]?\d", post.split("\n")[0]):
+    if re.search(r"(?i)\b(?:to|through|until|till)[ \t]+(?:[A-Z]{1,2}(?=\$))?[$\u20ac\u00a3\u00a5]?\d", post.split("\n")[0]):
         return False
     return not any(w.lower() in _DIR_OF for w in re.findall(r"[A-Za-z]+", pre))
 
@@ -2002,7 +2009,7 @@ def _long_sentence_ctx(text, out):
 # The low end of a range: "3-5", "3 to 5", "3 and 5" after "between".
 _OF_BACK = re.compile(r"(?i)\bof[ \t]+the[ \t]+$")
 _OF_BEFORE = re.compile(r"(?i)\bof[ \t]+(?:the[ \t]+)?$")
-_RANGE_LOW = re.compile(r"[ \t]*(?:[-–]|to|and)[ \t]*(?P<hi>[$€£¥]?\.?\d[\d,.]*)", re.I)
+_RANGE_LOW = re.compile(r"[ \t]*(?:[-–]|to|and)[ \t]*(?P<hi>(?:[A-Z]{1,2}(?=\$))?[$€£¥]?\.?\d[\d,.]*)", re.I)
 
 
 # A date's or an id's own parts: a bound ("before March 3", "on or before March 3", "March 3 or
@@ -2839,7 +2846,7 @@ _PLURAL = re.compile(r"(?i)[a-z]{2}(?<!s)(?<!u)(?<!i)(?<!ic)s$")
 _NO_PLURAL = {"sales", "news", "series", "sms", "saas", "ios", "aws", "dns", "https"}
 _ARTICLES = {"a", "an", "the", "any"}
 # "minus 3 points" is a sign on the number (SIGN_WORDS), not a negation of "points".
-_MINUS_NUM = re.compile(r"(?i)\bminus(?=[ \t]+(?:[$\u20ac\u00a3\u00a5]?\.?\d|" + _WORD_NUM_SRC + r"))")
+_MINUS_NUM = re.compile(r"(?i)\bminus(?=[ \t]+(?:(?:[A-Z]{1,2}(?=\$))?[$\u20ac\u00a3\u00a5]?\.?\d|" + _WORD_NUM_SRC + r"))")
 _UN_TAIL = re.compile(r"(?:ed|able|ible)$")
 
 
@@ -4587,6 +4594,8 @@ def _word_unit(text, end):
 
 def cur_of(m):
     """The currency of a NUMBER match ("usd", "eur", "cent"), or ""."""
+    if m.group("cc"):
+        return _COUNTRY_SAME.get(m.group("cc"), m.group("cc")).lower() + "$"
     if m.group("cur"):
         return CUR_SYM[m.group("cur")]
     if m.group("cw"):

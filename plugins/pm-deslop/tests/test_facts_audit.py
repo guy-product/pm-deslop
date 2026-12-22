@@ -65,6 +65,25 @@ CASES = {
         ("H", "The plan costs 49 \u20ac a month.", "The plan costs 49 euros a month."),
         ("H", "The plan costs \u20ac 49 a month.", "The plan costs \u20ac49 a month."),
     ],
+    "dollar of a country": [
+        ("L", "It costs US$49 a seat.", "It costs US$59 a seat."),
+        ("L", "It costs A$49 a seat.", "It costs A$59 a seat."),
+        ("L", "It costs C$49 a seat.", "It costs C$59 a seat."),
+        ("L", "It costs HK$49 a seat.", "It costs HK$59 a seat."),
+        ("L", "It costs NZ$49 a seat.", "It costs NZ$59 a seat."),
+        ("L", "It costs US$49 a seat.", "It costs A$49 a seat."),
+        ("L", "It costs US$49 a seat.", "It costs $49 a seat."),
+        ("L", "It costs $49 a seat.", "It costs US$49 a seat."),
+        ("L", "It costs USD49 a seat.", "It costs USD59 a seat."),
+        ("L", "It costs EUR49 a seat.", "It costs EUR59 a seat."),
+        ("src-L", "It costs US$49 a seat.", "It costs US$59 a seat."),
+        ("src-L", "The budget is US$1.2M.", "The budget is US$1.2B."),
+        ("H", "It costs US$49 a seat.", "Each seat costs US$49."),
+        ("H", "It costs US$49 a seat.", "It costs US$ 49 per seat."),
+        ("H", "It costs C$49 a seat.", "It costs CA$49 a seat."),
+        ("H", "It costs from US$49 to US$99.", "The cost runs from US$49 to US$99."),
+        ("H", "It costs USD 49 a seat.", "It costs $49 a seat."),
+    ],
     "degrees": [
         ("L", "Keep the rack at 20 \u00b0C.", "Keep the rack at 20 \u00b0F."),
         ("L", "Keep the rack at 20\u00b0C.", "Keep the rack at 20\u00b0F."),
@@ -240,6 +259,19 @@ def _case_test(cases):
 
 for _name, _cases in CASES.items():
     setattr(Cases, "test_" + _name.replace(" ", "_"), _case_test(_cases))
+
+
+class NoMoney(unittest.TestCase):
+    def test_a_shell_variable_or_a_cell_is_no_price(self):
+        for text in ("Set path$2 first.", "Set PATH$2 first.", "Set MENUS$2 first.", "Set x_US$2 first.",
+                     "Sum =A$1 here.", "Sum A$1:C$9 here."):
+            with self.subTest(text=text):
+                self.assertEqual([n.cur for n in F.number_occurrences(text) if n.cur], [])
+
+    def test_a_country_dollar_is_its_own_currency(self):
+        for text, cur in (("US$5", "us$"), ("AU$5", "a$"), ("-HK$5", "hk$"), ("$5", "usd"), ("USD5", "usd")):
+            with self.subTest(text=text):
+                self.assertEqual([n.cur for n in F.number_occurrences(text)], [cur])
 
 
 class Weekday(unittest.TestCase):
