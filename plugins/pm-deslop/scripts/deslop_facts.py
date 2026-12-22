@@ -67,6 +67,12 @@ _MON_NAME = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July
 _MON = _MON_NAME + r"\.?"
 _ORD = r"(?:st|nd|rd|th)?"
 
+# The letters a name is written in: Latin, accents included ("Jos\u00e9", "\u00c5sa", "K\u00f6ln").
+_LATIN = [chr(c) for a, b in ((0xC0, 0x250), (0x1E00, 0x1F00)) for c in range(a, b) if chr(c).isalpha()]
+_UP = "A-Z" + "".join(c for c in _LATIN if c.isupper())
+_LO = "a-z" + "".join(c for c in _LATIN if not c.isupper())
+_LET = _UP + _LO
+
 URL = re.compile(r"https?://[^\s)\]\"'<>`]+")
 QUOTE = re.compile('"([^"\\n]{2,}?)"|\u201c([^\u201d\\n]{2,}?)\u201d')
 TICKET = re.compile(r"\b[A-Z]{2,5}-[0-9]{1,6}\b")
@@ -89,7 +95,7 @@ def _once(fn):
     return wrapped
 
 
-QUARTER = re.compile(r"\b(?:Q[1-4](?:\s?(?:FY)?'?\d{2,4})?|(?:FY|H[12])\s?'?\d{2,4})\b")
+QUARTER = re.compile(r"\b(?:Q[1-4](?:\s?(?:FY)?'?\d{2,4})?|H[12](?:\s?'?\d{2,4})?|FY\s?'?\d{2,4})\b")
 D_ISO = re.compile(r"\b(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?\b")
 D_SLASH = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])")
 D_MON_DAY = re.compile(rf"\b({_MON})[ \t]+(\d{{1,2}}){_ORD}(?:,?[ \t]+(\d{{4}}))?\b(?!\s*%)", re.I)
@@ -145,9 +151,11 @@ LIST_MARK = re.compile(r"^\s*\d+[.)]\s")
 # A quarter or half ("Q2", "H1", "FY26") is a date, never a word of a name: "Audit Logs Q2 2027"
 # is the name "Audit Logs" and the quarter Q2 2027.
 _NOT_NAME_WORD = r"(?!(?:Q[1-4]|H[12]|FY\d{0,4})\b)"
-MULTI = re.compile(r"\b" + _NOT_NAME_WORD + r"[A-Z][a-zA-Z0-9'\u2019]*(?:[ \t]+" + _NOT_NAME_WORD +
-                   r"[A-Z][a-zA-Z0-9'\u2019]*)+")
-SINGLE = re.compile(r"\b[A-Z][a-z][a-zA-Z0-9'\u2019]*\b")
+MULTI = re.compile(r"\b" + _NOT_NAME_WORD + rf"[{_UP}][{_LET}0-9'\u2019]*(?:[ \t]+" + _NOT_NAME_WORD +
+                   rf"[{_UP}][{_LET}0-9'\u2019]*)+")
+SINGLE = re.compile(rf"\b[{_UP}][{_LO}][{_LET}0-9'\u2019]*\b")
+# A name that starts in lower case: "iOS", "macOS", "iPhone", "jQuery". A unit ("40 kWh") is none.
+CAMEL = re.compile(r"\b(?!(?:[kmdcnh](?:Wh?|Ah?|Hz|B|VA?|Pa|N|J)|pH)\b)[a-z]{1,8}[A-Z][A-Za-z0-9]*\b")
 START = re.compile(r"(?:^|[.!?:|]\s+|^\s*(?:[-*+>]|\d+[.)]|#{1,6}|\*\*|__)\s*)\W*$")
 
 LEAD = {"the", "a", "an", "in", "on", "at", "for", "by", "with", "from", "to", "and", "but", "or",
@@ -342,7 +350,7 @@ def _adverb(w):
     return any(_ADJ_TAIL.search(f) or is_common(f) for f in forms)
 
 
-_WORD_ANY = re.compile(r"[A-Za-z][A-Za-z'\u2019]*")
+_WORD_ANY = re.compile(rf"[{_LET}][{_LET}'\u2019]*")
 
 
 def _starts_only(text, w):
@@ -377,7 +385,7 @@ def plain_word(word, lowers=frozenset()):
             or is_common(w) or w in rule_words() or _adverb(w) or w in _DIR_OF)
 
 
-LOWER_WORD = re.compile(r"(?<![A-Za-z])[a-z][a-z'’]+")
+LOWER_WORD = re.compile(rf"(?<![{_LET}])[{_LO}][{_LO}'’]+")
 
 
 def lower_words(text):
@@ -387,13 +395,13 @@ def lower_words(text):
 _TITLE_LABEL = re.compile(r"(?i)^\s*(?:#{1,6}\s+|(?:title|subject|headline|heading)\s*:\s*)")
 _TITLE_SMALL = LEAD | {"into", "onto", "over", "under", "about", "than", "vs", "how", "why", "what",
                        "who", "is", "are", "be", "up", "out", "off", "near", "via", "with", "without"}
-_ALPHA_WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
+_ALPHA_WORD = re.compile(rf"[{_LET}][{_LET}'’-]*")
 
 
 _BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 
 
-_LEAD_LABEL = re.compile(r"^[ 	#*_]*[A-Z][\w'’-]*(?:[ 	]+[\w'’-]+){0,3}[ 	*_]*:[ 	*_]*$")
+_LEAD_LABEL = re.compile(r"^[ 	#*_]*[" + _UP + r"][\w'’-]*(?:[ 	]+[\w'’-]+){0,3}[ 	*_]*:[ 	*_]*$")
 
 
 def title_lines(text):
@@ -514,6 +522,8 @@ _WDAY = r"(Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|
 # Monday the 29th / Monday 29 Dec / Monday, December 29, 2026 / Monday 2026-12-29
 WD_DAY = re.compile(rf"\b{_WDAY},?[ \t]+(?:the[ \t]+)?(\d{{1,2}}){_ORD}\b(?:(?:[ \t]+of)?[ \t]+({_MON}))?"
                     rf"(?:,?[ \t]+(\d{{4}}))?(?![\d:/.-]\d)")
+# A bare number after a weekday is its day only where the phrase ends: "Tuesday 6.", "Friday 3, at".
+_DAY_ENDS = re.compile(r"[ \t]*(?:$|[^\w \t%$\u20ac\u00a3\u00a5:/+-]|at\b)")
 WD_MON = re.compile(rf"\b{_WDAY},?[ \t]+({_MON})[ \t]+(\d{{1,2}}){_ORD}\b(?:,?[ \t]+(\d{{4}}))?")
 WD_ISO = re.compile(rf"\b{_WDAY},?[ \t]+(\d{{4}})-(\d{{1,2}})-(\d{{1,2}})\b")
 MON_WORD = re.compile(rf"\b({_MON_NAME})(?![a-z])")
@@ -557,6 +567,8 @@ def weekday_problems(text, today=None):
                          int(m.group(3)), _year(m.group(4))))
         for m in WD_DAY.finditer(line):
             mo = MONTHS[m.group(3).rstrip(".").lower()] if m.group(3) else None
+            if not (mo or m.group(4) or re.search(r"\d(?:st|nd|rd|th)$", m.group(0)) or _DAY_ENDS.match(line, m.end())):
+                continue    # "Friday 3 pm", "Friday 12 teams met": a time or a count
             hits.append((m.start(), m.end(), m.group(0), m.group(1), mo, int(m.group(2)), _year(m.group(4))))
         for (a, b, raw, wd, mo, day, year) in sorted(hits, key=lambda h: (h[0], -(h[1] - h[0]))):
             if any(a < e and b > s for s, e in seen) or not 1 <= day <= 31 or (mo and not 1 <= mo <= 12):
@@ -607,11 +619,19 @@ FACTS = [
     # part of the date, never a name of its own. Capitalised months only, so "may 3" stays words.
     ("date", re.compile(r"\b[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?\b|\b" + _MON + r"[ \t]+[0-9]{1,2}" + _ORD
                         + r"(?:,?[ \t]+[0-9]{4})?\b|\b[0-9]{1,2}" + _ORD + r"[ \t]+" + _MON_NAME
-                        + r"(?:,?[ \t]+[0-9]{4})?\b")),
+                        + r"(?:,?[ \t]+[0-9]{4})?\b"
+                        # "3/4/2026", "14/03/26", "2026/03/14": a year makes it a date, "3/4" may be
+                        # three quarters.
+                        + r"|(?<![\w/])(?:(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])|"
+                        + r"(?:0?[1-9]|[12][0-9]|3[01])/(?:0?[1-9]|1[0-2]))/(?:(?:19|20)[0-9]{2}|[23][0-9])(?![\w/])"
+                        + r"|(?<![\w/])(?:19|20)[0-9]{2}/(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12][0-9]|3[01])(?![\w/])")),
     # Every pattern here is anchored and bounded, so a 200 KB token cannot make it quadratic.
     ("pct", re.compile(r"(?<![\w.,])[0-9][0-9,]{0,30}(?:\.[0-9]{1,12})?[ \t]?%")),
     ("url", re.compile(r"(?<![\w/])https?://[^\s\)\"'<>]{1,2048}")),
-    ("path", re.compile(r"(?<![\w./-])(?:\.{0,2}/)?(?:[\w.-]{1,255}/){1,32}[\w.-]{1,255}\.[A-Za-z0-9]{1,5}\b")),
+    # A Windows path has backslashes; with a drive, a share or a leading dot it needs no extension.
+    ("path", re.compile(r"(?<![\w./-])(?:[A-Za-z]:(?=/))?(?:\.{0,2}/)?(?:[\w.-]{1,255}/){1,32}[\w.-]{1,255}\.[A-Za-z0-9]{1,5}\b|"
+                        r"(?<![\w.\\/-])(?:(?:[A-Za-z]:|\.{1,2}|\\\\[\w.$-]{1,255})\\(?:[\w.$-]{1,255}\\){0,32}[\w.$-]{1,255}|"
+                        r"(?:[\w.$-]{1,255}\\){1,32}[\w.$-]{1,255}\.[A-Za-z0-9]{1,5}\b)")),
     # Must hold a non-space, or the gap between two code spans in a table reads as an identifier.
     ("code", re.compile(r"`[ \t]*[^\s`][^`\n]*`")),
     ("version", VERSION),
@@ -621,11 +641,11 @@ FACTS = [
     ("number", VNUMBER),
     # Words join on spaces or tabs only: a name ending one line and another starting a later one
     # must not make one fake name.
-    ("name", re.compile(r"\b(?:" + _NOT_NAME_WORD + r"[A-Z][a-zA-Z0-9]+(?:[ \t]+" + _NOT_NAME_WORD +
-                        r"[A-Z][a-zA-Z0-9]+)+)\b")),
+    ("name", re.compile(r"\b(?:" + _NOT_NAME_WORD + rf"[{_UP}][{_LET}0-9]+(?:[ \t]+" + _NOT_NAME_WORD +
+                        rf"[{_UP}][{_LET}0-9]+)+)\b")),
     ("quote", re.compile('"[^"\\n]{2,}"|\u201c[^\u201d\\n]{2,}\u201d')),
 ]
-NAME_RX = dict(FACTS)["name"]
+NAME_RX, PATH_RX, CODE_RX = (dict(FACTS)[k] for k in ("name", "path", "code"))
 BLOCKQUOTE = re.compile(r"(?m)^[ \t]*>.*$")
 QUOTED = re.compile('"[^"\\n]*"|\u201c[^\u201d\\n]*\u201d')
 # Punctuation the fix pass is supposed to rewrite, folded on both sides before comparing, so the
@@ -696,8 +716,8 @@ def budget_k(n, k, cap=None, facts=None):
     return base, why
 
 
-ACRONYM = re.compile(r"\b[A-Z][A-Z0-9]{1,7}s?\b")
-CAPWORD = re.compile(r"\b[A-Z][a-z][A-Za-z0-9]*\b")
+ACRONYM = re.compile(rf"\b[{_UP}][{_UP}0-9]{{1,7}}s?\b")
+CAPWORD = re.compile(rf"\b[{_UP}][{_LO}][{_LET}0-9]*\b")
 
 
 def name_set(text, known=frozenset(), cut=frozenset()):
@@ -771,6 +791,7 @@ def _name_set(text, known=frozenset(), cut=frozenset()):
         # A currency code ("USD 5") belongs to its number, which keeps the currency.
         if m.group(0) not in NOT_NAME and m.group(0).lower() not in CUR_WORD:
             out.add(m.group(0))
+    out.update(m.group(0) for m in CAMEL.finditer(text) if m.start() not in cut)
     common = C.common_words()
     for m in CAPWORD.finditer(text):
         w = m.group(0)
@@ -1544,7 +1565,7 @@ _SOFT_END = re.compile(r",(?=\s)")
 CTX_FACTS = 3
 
 
-_NAME_ONLY = re.compile(r"^[A-Z][\w'\u2019-]*(?:[ \t]+[A-Z][\w'\u2019-]*)*$")
+_NAME_ONLY = re.compile(rf"^[{_UP}][\w'\u2019-]*(?:[ \t]+[{_UP}][\w'\u2019-]*)*$")
 
 
 class _Clauses:
@@ -2076,7 +2097,7 @@ def date_occurrences(text):
     return out
 
 
-_BARE_YEAR = re.compile(r"(?<![\w$\u20ac\u00a3\u00a5.,-])(?:19|20)\d\d(?![\w%.,]|-\d)")
+_BARE_YEAR = re.compile(r"(?<![\w$\u20ac\u00a3\u00a5.,-])(?:19|20)\d\d(?![\w%]|[.,]\d|-\d)")
 
 
 def period_occurrences(text):
@@ -2144,7 +2165,7 @@ def _mark_uniq(occ):
     return out
 
 
-_ALNUM_RUN = re.compile(r"[A-Za-z0-9]+")
+_ALNUM_RUN = re.compile(rf"[{_LET}0-9]+")
 
 
 def _word_hits(text, names):
@@ -2163,8 +2184,7 @@ def _word_hits(text, names):
             continue
         tail = len(nm)
         for p in starts.get(first.group(0), ()):
-            if text.startswith(nm, p) and not (p + tail < len(text) and text[p + tail].isascii()
-                                               and text[p + tail].isalnum()):
+            if text.startswith(nm, p) and not _ALNUM_RUN.match(text, p + tail):
                 hits.append((p, nm))
     return hits
 
@@ -2650,9 +2670,30 @@ def lost_id_parts(before, after):
     return _mark_changes(id_occurrences(before), id_occurrences(after), lambda b, a: a.val == b.val)
 
 
-NAME_TOKENS = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
+NAME_TOKENS = re.compile(rf"[{_LET}0-9]+(?: [{_LET}0-9]+)*")
 _VERSION_WORD = re.compile(r"(?i)\bversion[ \t]+(\d+(?:\.\d+)*)\b")
 _DOTTED = re.compile(r"(?<![\w.])v?(\d+\.\d+\.\d+(?:\.\d+)*)(?![\w]|\.\d)")
+
+
+# What may stand right after a kept link or path. A link that goes on ("guide-old", "guide?a=1") is
+# another link; emphasis, a closing slash and the sentence's own stop are not part of it.
+_URL_GOES_ON = re.compile(r"/?(?:_*[^\W_]|[-/#?&=%~+@$.,:;!]+[\w/])")
+_PATH_GOES_ON = re.compile(r"_*[^\W_]|[-/\\]|\.\w")
+_PATH_BEFORE = re.compile(r"(?:^|[^\w./\\:-])_*(?:\.[/\\])?$")
+
+
+def holds_link(kind, v, text):
+    """text holds the link or path v whole: "config/app.js" is not in "config/app.json"."""
+    if kind == "url" and v.endswith("/"):
+        v = v.rstrip("/")
+    at = text.find(v)
+    while at >= 0:
+        end = at + len(v)
+        if not (_URL_GOES_ON if kind == "url" else _PATH_GOES_ON).match(text, end) and (
+                kind == "url" or _PATH_BEFORE.search(text[max(0, at - 8):at] if at > 8 else text[:at])):
+            return True
+        at = text.find(v, at + 1)
+    return False
 
 
 class AfterIndex:
@@ -2679,9 +2720,7 @@ class AfterIndex:
         self.tokens["version"] |= {"v" + x.group(1) for x in _DOTTED.finditer(after_n)}
         # Dates by value, as the added-fact check reads them: "3 March 2026" and "2026-03-03"
         # keep "March 3, 2026".
-        self.dates = set()
-        for h in date_hits(after_n):
-            self.dates.update(h[3])
+        self.dates = DateSet(h[3] for h in date_hits(after_n))
 
     def present(self, kind, value):
         if kind == "name" and _weekday(value) is None and str(value).lower().endswith("s") \
@@ -2704,17 +2743,22 @@ class AfterIndex:
             v = "v" + vw.group(1) if vw else v
         if kind == "date":
             hits = date_hits(v)
-            if hits and date_ok(hits[0][3], self.dates):
-                return True
+            if hits:
+                # By value alone: "March 3" stands inside "March 30" as text.
+                return self.dates.has(hits[0][3])
         if kind == "name":
             if v in self.names:
                 return True
+            if CAMEL.fullmatch(v) and (v + "s" in self.names or v[-1] == "s" and v[:-1] in self.names):
+                return True     # "iPhones" and "the iPhone app"
             return " " not in v and not v.isupper() and v.lower() in self.lower_names
         if kind in self.tokens:
             if v.lower() in self.tokens[kind]:
                 return True
-            if kind != "date":          # "2026-03" still stands inside "2026-03-01"
+            if kind != "date":
                 return False
+        if kind in ("url", "path"):
+            return holds_link(kind, v, self.text)
         return v in self.text
 
 
@@ -2790,6 +2834,12 @@ def _stem(w):
 PRIVATIVE = {"lack", "lacks", "lacked", "lacking", "missing", "without", "absent", "minus"}
 # "fails to sync", "failed to start": a negation when "to" follows.
 FAIL_TO = {"fail", "fails", "failed", "failing"}
+# "missing files return": after a plural the next word is a verb. "missing analytics support" is not.
+_PLURAL = re.compile(r"(?i)[a-z]{2}(?<!s)(?<!u)(?<!i)(?<!ic)s$")
+_NO_PLURAL = {"sales", "news", "series", "sms", "saas", "ios", "aws", "dns", "https"}
+_ARTICLES = {"a", "an", "the", "any"}
+# "minus 3 points" is a sign on the number (SIGN_WORDS), not a negation of "points".
+_MINUS_NUM = re.compile(r"(?i)\bminus(?=[ \t]+(?:[$\u20ac\u00a3\u00a5]?\.?\d|" + _WORD_NUM_SRC + r"))")
 _UN_TAIL = re.compile(r"(?:ed|able|ible)$")
 
 
@@ -2840,7 +2890,7 @@ def _scan(text):
     out, subj = [], []
     stop = LEAD | NOT_UNIT
     for no, line in enumerate(text.splitlines(), 1):
-        for clause in _CLAUSE.split(line):
+        for clause in _CLAUSE.split(_MINUS_NUM.sub(" ", line)):
             toks = [m.group(0) for m in _ALPHA_WORD.finditer(clause)]
             pending, i = 0, 0
             while i < len(toks):
@@ -2886,14 +2936,22 @@ def _scan(text):
                     continue
                 if lw in PRIVATIVE:
                     run = []
-                    while i < len(toks) and toks[i].lower() in ("a", "an", "the", "any"):
+                    while i < len(toks) and toks[i].lower() in _ARTICLES:
                         i += 1
                     while i < len(toks) and len(run) < 4:
                         nw = toks[i].lower()
                         if nw in stop or nw in NEG_SKIP or nw in NEG_CANCEL or _is_negator(nw) or len(nw) < 3:
                             break
+                        if lw in ("missing", "absent") and run and _PLURAL.search(run[-1]) \
+                                and run[-1].lower() not in _NO_PLURAL:
+                            break
                         run.append(toks[i])
                         i += 1
+                    if len(run) > 1 and i < len(toks) and toks[i].lower() in _ARTICLES:
+                        # "A missing invoice triggers an error": the word before an article is the
+                        # clause's verb, read next, not the thing missing.
+                        run.pop()
+                        i -= 1
                     for k, rw in enumerate(run):
                         out.append((no, _stem(rw), rw, k == len(run) - 1))
                     pending = 0
@@ -3698,19 +3756,23 @@ def moved_lines(moved, text):
     return out
 
 
-_SHORT_YEAR = re.compile(r"\b((?:Q[1-4]|H[12])[ \t]?(?:FY[ \t]?'?|')|FY[ \t]?'?)(\d\d)\b(?![\d,.]\d)")
+_SHORT_YEAR = re.compile(r"\b((?:Q[1-4]|H[12])[ \t]?(?:FY[ \t]?['\u2018\u2019]?|['\u2018\u2019])|FY[ \t]?['\u2018\u2019]?)(\d\d)\b(?![\d,.]\d)")
 
 
 def year_forms(text):
     """text with each two-digit year of a quarter, half or fiscal year written in full: "Q1 '28",
     "Q1 FY28" and "FY'28" become "Q1 2028", "Q1 FY2028" and "FY2028". "H1 25" stays: it may be a
-    count. Both sides are read this way, so "FY28" and "FY2028" are one fact."""
-    if "'" not in text and "FY" not in text:
+    count. Both sides are read this way, so "FY28" and "FY2028" are one fact. An accented letter
+    written as two characters is read as one, so a name typed either way is one name."""
+    if not text.isascii():
+        import unicodedata  # noqa: PLC0415
+        text = unicodedata.normalize("NFC", text)
+    if not any(q in text for q in "'\u2018\u2019") and "FY" not in text:
         return text
 
     def full(m):
-        pre = m.group(1)
-        pre = pre.rstrip("'").rstrip() + (" " if pre.startswith(("Q", "H")) and not pre.rstrip("'").rstrip().endswith("FY") else "")
+        pre = m.group(1).rstrip("'\u2018\u2019").rstrip()
+        pre += " " if pre.startswith(("Q", "H")) and not pre.endswith("FY") else ""
         return f"{pre}20{m.group(2)}"
     return _SHORT_YEAR.sub(full, text)
 
@@ -4261,6 +4323,30 @@ def date_hits(line):
     return kept
 
 
+def ambiguous_date(cands):
+    """A slash date that reads as two days: "3/4/2026" is March 4 or April 3."""
+    return len(cands) == 2 and cands[0] != cands[1]
+
+
+class DateSet:
+    """The dates of a text. One ambiguous slash date is another only as written, so "3/4/2026"
+    turned into "4/3/2026" is a changed date; either reading keeps a date said in words."""
+
+    def __init__(self, hits):
+        self.plain, self.slash = set(), set()
+        for cands in hits:
+            if ambiguous_date(cands):
+                self.slash.add(cands[0])
+            else:
+                self.plain.update(cands)
+
+    def has(self, cands):
+        if ambiguous_date(cands):
+            return date_ok(cands, self.plain) or date_ok(cands[:1], self.slash)
+        return date_ok(cands, self.plain) or any(
+            date_ok(cands, ((y, a, b), (y, b, a))) for y, a, b in self.slash)
+
+
 def date_ok(cands, src_dates):
     for (y, m, d) in cands:
         for (Y, M, D) in src_dates:
@@ -4270,8 +4356,7 @@ def date_ok(cands, src_dates):
     return False
 
 
-_LOWER_RUN = re.compile(r"[a-z0-9]+")
-_LOWER_ALNUM = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")
+_LOWER_RUN = re.compile(rf"[{_LO}0-9]+")
 
 
 class Sources:
@@ -4356,10 +4441,7 @@ class Sources:
             v = num_value(m.group(1)) if re.fullmatch(NUM_CORE, m.group(1)) else m.group(1)
             self.parts.setdefault(v, []).append(Parts(*_num_parts(raw, m.start(1), m.end())))
             self.zeros.setdefault(v, set()).add((version_zero(m.group(1)), True))
-        self.dates = set()
-        for ln in raw.splitlines():
-            for h in date_hits(ln):
-                self.dates.update(h[3])
+        self.dates = DateSet(h[3] for ln in raw.splitlines() for h in date_hits(ln))
 
     def names(self, known=frozenset()):
         """The names the sources hold, read once, for the swap check."""
@@ -4382,13 +4464,22 @@ class Sources:
                     for m in _LOWER_RUN.finditer(self.hay):
                         self._runs.setdefault(m.group(0), []).append(m.start())
                 end = len(s)
-                hit = any(self.hay.startswith(s, p) and not (p + end < len(self.hay)
-                                                             and self.hay[p + end] in _LOWER_ALNUM)
+                hit = any(self.hay.startswith(s, p) and not _LOWER_RUN.match(self.hay, p + end)
                           for p in self._runs.get(first.group(0), ()))
             else:
                 hit = re.search(r"(?<![a-z0-9])" + re.escape(s) + r"(?![a-z0-9])", self.hay) is not None
             self._text_cache[s] = hit
         return hit
+
+    def has_link(self, kind, s):
+        """A source holds this link or path whole. A query or an anchor the source has after a
+        link may go."""
+        s = fold(s)
+        if kind == "path":
+            s = re.sub(r"^\.[/\\]", "", s)
+        if holds_link(kind, s, self.hay):
+            return True
+        return kind == "url" and re.search(re.escape(s.rstrip("/")) + r"/?[?#]", self.hay) is not None
 
     def parts_ok(self, keys, parts, line="", solid=False):
         """A number with a sign, a bound or a rate is backed only by a source number that says
@@ -4610,8 +4701,8 @@ def read_sources(paths):
     return texts
 
 
-def _blank_spans(line, spans):
-    """Blank every (start, end) span in one pass. Blanking one match at a time copied the line
+def _blank_spans(line, spans, fill=" "):
+    """Blank every (start, end) span in one pass, with spaces or fill. Blanking one match at a time copied the line
     once per match, which was quadratic on a long line full of numbers."""
     if not spans:
         return line
@@ -4622,7 +4713,7 @@ def _blank_spans(line, spans):
         if b <= a:
             continue
         out.append(line[last:a])
-        out.append(" " * (b - a))
+        out.append(fill * (b - a))
         last = b
     out.append(line[last:])
     return "".join(out)
@@ -4667,6 +4758,19 @@ def _extract_line(items, no, line, names, lowers, header=False):
 
     take(URL, "url", lambda m: m.group(0).rstrip(".,;:"))
     take(QUOTE, "quote", lambda m: m.group(1) or m.group(2))
+    spans = []
+    for m in PATH_RX.finditer(work):
+        path = m.group(0).rstrip(".,;:!?")
+        if re.search(r"\.\d+$", path) and "\\" not in path:
+            continue        # "1.5/2.5" is two numbers
+        items.append((no, "path", path, path, orig, None))
+        spans.append((m.start(), m.start() + len(path)))
+    # NUL, not a space: the word after a path is not the noun of a number before it.
+    work = _blank_spans(work, spans, "\0")
+    # Code stays in the line: "`40` teams" is still a count. A path in it is reported as a path.
+    for m in CODE_RX.finditer(line):
+        if "\0" not in work[m.start():m.end()]:
+            items.append((no, "code", m.group(0), m.group(0), orig, None))
     take(TICKET, "id")
     take(PERCENTILE, "percentile", lambda m: m.group(0).lower())
     take(QUARTER, "date")
@@ -4678,8 +4782,8 @@ def _extract_line(items, no, line, names, lowers, header=False):
     spans = []
     for m in NUMBER.finditer(work):
         keys = num_keys(m)
-        if keys is None:
-            continue
+        if keys is None or m.group(0)[0] == "." and line[m.start() - 1:m.start()].isalnum():
+            continue        # ".14" is the end of "REL-2.14", whose start is blanked here
         pct, suf, nxt = m.group("pct"), m.group("suf"), m.group("noun")
         show_end = _num_end(m)
         if nxt and not _stop_word(nxt.lower()) and nxt.lower() not in VERB_AFTER:
@@ -4754,6 +4858,8 @@ def _extract_line(items, no, line, names, lowers, header=False):
         if header and w.lower() not in names and not _strong_name(w):
             continue
         items.append((no, "name", w, w, orig, None))
+    for m in CAMEL.finditer(work):
+        items.append((no, "name", m.group(0), m.group(0), orig, None))
 
 
 def _number_waived(item, allow):
@@ -4811,13 +4917,18 @@ def added(rewrite, srcs, names=frozenset(), allow=(), moved=None):
     return new
 
 
+_HALF_WORDS = {"H1": "first half", "H2": "second half"}
+
+
 def _added_values(rewrite, srcs, names, allow, mv):
     """The added() rows for each number, date, name, quote, id, link or version of the rewrite
     that no source holds; a value a source holds in another place goes to mv."""
     new = []
     for (no, kind, item, key, line, unit) in extract(rewrite, names):
         if kind == "date" and isinstance(key, list):
-            ok = date_ok(key, srcs.dates) or srcs.has_text(item)
+            ok = srcs.dates.has(key) or (not ambiguous_date(key) and srcs.has_text(item))
+        elif kind == "date" and item in _HALF_WORDS:
+            ok = srcs.has_text(item) or srcs.has_text(_HALF_WORDS[item])
         elif kind in ("number", "percent") and isinstance(key, tuple):
             keys, cur, parts, heads, zero = key
             if not srcs.kind_ok(keys, kind == "percent", unit, cur) or not srcs.version_ok(keys, *zero):
@@ -4845,6 +4956,8 @@ def _added_values(rewrite, srcs, names, allow, mv):
                 continue
         elif kind == "number":
             ok = bool(key & srcs.numbers)
+        elif kind in ("url", "path"):
+            ok = srcs.has_link(kind, key)
         elif kind == "version":
             # "v2.1" is backed by a source's "Version 2.1".
             ok = srcs.has_text(key) or srcs.has_text("version " + key[1:])

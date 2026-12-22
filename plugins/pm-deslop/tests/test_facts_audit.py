@@ -7,6 +7,7 @@ H (the same facts in other words: verify and check pass), src-L and src-H (a sou
 """
 from __future__ import annotations
 
+import datetime
 import pathlib
 import sys
 import unittest
@@ -70,6 +71,12 @@ CASES = {
         ("H", "Keep the rack at 20 \u00b0C.", "Keep the rack at 20C."),
         ("H", "Keep the rack between 20 and 25 \u00b0C.", "Keep the rack at 20\u00b0C to 25\u00b0C."),
     ],
+    "curly apostrophe": [
+        ("H", "Meet at 5 o\u2019clock to plan.", "Meet at 5 o'clock to plan."),
+        ("L", "Meet at 5 o\u2019clock to plan.", "Meet at 6 o'clock to plan."),
+        ("H", "The launch is Q1 \u201928.", "The launch is Q1 2028."),
+        ("L", "The launch is Q1 \u201928.", "The launch is Q1 2029."),
+    ],
     "number words": [
         ("V", "Two million users joined.", "Two users joined."),
         ("L", "Two million users joined.", "Two thousand users joined."),
@@ -105,6 +112,69 @@ CASES = {
         ("H", "The flow goes from 3 -> 5 steps.", "The flow goes from 3 to 5 steps."),
         ("src-H", "We have 5 teams.", "We have <b>5</b> teams."),
     ],
+    "accented names": [
+        ("L", "We met Jos\u00e9 in M\u00fcnchen on Friday.", "We met Andr\u00e9 in K\u00f6ln on Friday."),
+        ("L", "We met Jos\u00e9 on Friday.", "We met on Friday."),
+        ("L", "We met Ren\u00e9e Dupont on Friday.", "We met Marie Dupont on Friday."),
+        ("L", "\u00c5sa owns the plan.", "Lena owns the plan."),
+        ("L", "We met Jos\u00e9 on Friday.", "We met Jos on Friday."),
+        ("H", "We met Jos\u00e9 in M\u00fcnchen on Friday.", "On Friday we met Jos\u00e9 in M\u00fcnchen."),
+        ("H", "We met Jos\u00e9 on Friday.", "We met Jose\u0301 on Friday."),
+        ("H", "R\u00e9sum\u00e9 uploads rose.", "Uploads of r\u00e9sum\u00e9s rose."),
+        ("H", "The caf\u00e9 list is long.", "The list of caf\u00e9s is long."),
+        ("src-L", "We met Jos\u00e9 on Friday.", "We met Andr\u00e9 on Friday."),
+    ],
+    "lower case first names": [
+        ("L", "The app runs on iOS.", "The app runs on macOS."),
+        ("L", "It covers the iPhone app and the iPad app.", "It covers the iPhone app."),
+        ("src-L", "The app runs on iOS.", "The app runs on macOS."),
+        ("H", "The app runs on iOS.", "It runs on iOS."),
+        ("H", "It covers iPhones.", "It covers the iPhone."),
+        ("H", "The meter reads 40 kWh.", "The meter reads 40kWh."),
+        ("H", "We dropped iOS 15 support.", "We dropped support for iOS 15."),
+    ],
+    "links and paths": [
+        ("L", "Edit config/app.js now.", "Edit config/app.json now."),
+        ("L", "Read docs/setup.md now.", "Read docs/setup.mdx now."),
+        ("V", "See https://a.test/guide now.", "See https://a.test/guide-old now."),
+        ("V", "It ships March 3.", "It ships March 30."),
+        ("src-L", "See https://a.test/guide-old now.", "See https://a.test/guide now."),
+        ("H", "See https://a.test/guide now.", "See **https://a.test/guide**."),
+        ("H", "See https://a.test/guide now.", "See https://a.test/guide/ now."),
+        ("H", "See https://a.test/guide.", "Did you see [it](https://a.test/guide)?"),
+        ("H", "Edit config/app.js now.", "Now edit _config/app.js_."),
+        ("H", "Edit config/app.js now.", "Edit `config/app.js`."),
+        ("H", "Edit config/app.js now.", "Edit ./config/app.js."),
+        ("L", "The export runs nightly.", "The export runs nightly. See docs/plan/roadmap.md."),
+        ("L", "The export runs nightly.", "The export runs nightly. Run `rm -rf build`."),
+        ("H", "Run npm install and read docs/setup.md.", "Run `npm install`; read `docs/setup.md`."),
+        ("L", "Open C:\\logs\\export.txt now.", "Open C:\\logs\\import.txt now."),
+        ("L", "Open C:\\logs\\export now.", "Open C:\\logs\\import now."),
+        ("L", "Open .\\docs\\guide.md now.", "Open .\\docs\\setup.md now."),
+        ("L", "Open C:/logs/export.txt now.", "Open D:/logs/export.txt now."),
+        ("H", "Please open C:\\logs\\export.txt now.", "Open C:\\logs\\export.txt."),
+        ("H", "Open C:\\Program Files\\App\\run.exe now.", "Now open C:\\Program Files\\App\\run.exe."),
+    ],
+    "dates": [
+        ("L", "Accounts made after 2024.", "Accounts made before 2024."),
+        ("L", "Ships before 2024, then stops.", "Ships in 2024, then stops."),
+        ("H", "It ships by 2024.", "It ships in 2024."),
+        ("H", "Accounts made after 2024.", "It covers accounts made after 2024."),
+        ("L", "We ship before H2 for Acme.", "We ship after H2 for Acme."),
+        ("H", "We ship before H2 for Acme.", "For Acme we ship before H2."),
+        ("H", "We ship in the first half.", "We ship in H1."),
+        ("H", "The plan is for FY26 H2.", "The plan is for H2 FY26."),
+        ("src-L", "We ship soon.", "We ship in H2."),
+        ("L", "The audit is due 3/4/2026.", "The audit is due 4/3/2026."),
+        ("src-L", "The audit is due 3/4/2026.", "The audit is due 4/3/2026."),
+        ("H", "The audit is due 03/04/2026.", "The audit is due 3/4/2026."),
+        ("H", "The audit is due 3/4/2026.", "The audit is due March 4, 2026."),
+        ("H", "The audit is due 03/14/2026.", "The audit is due March 14, 2026."),
+        ("H", "The audit is due 03/14/2026.", "The audit is due 2026-03-14."),
+        ("H", "The audit is due 14/3/2026.", "The audit is due 3/14/2026."),
+        ("L", "The audit is due 03/14/2026.", "The audit is due 03/15/2026."),
+        ("H", "3/4 of teams use it.", "It is used by 3/4 of teams."),
+    ],
     "billing term": [
         ("L", "It is $29 per seat per month, when billed annually.", "It is $29 per seat per month, when billed monthly."),
         ("L", "It is $29 per seat per month, if billed annually.", "It is $29 per seat per month."),
@@ -123,6 +193,18 @@ CASES = {
         ("H", "Upgrade to version 3.0 first.", "Upgrade to v3 first."),
         ("H", "Upgrade to version 3.10 first.", "Upgrade to v3.10 first."),
         ("H", "It costs $3.50 a seat.", "It costs $3.5 a seat."),
+    ],
+    "missing and minus": [
+        ("H", "The API returns 404 for missing files.", "Missing files return a 404 from the API."),
+        ("H", "The build fails on missing fonts.", "Missing fonts break the build."),
+        ("H", "The API returns an error for a missing invoice.", "A missing invoice triggers an error from the API."),
+        ("L", "The API returns 404 for missing files.", "The API returns 404 for files."),
+        ("H", "Team lacks SSO support.", "Team does not support SSO."),
+        ("L", "Team is missing SSO support.", "Team has SSO support."),
+        ("H", "Churn moved minus 3 points.", "Churn is down 3 points."),
+        ("H", "Churn moved minus 3 points.", "Churn moved -3 points."),
+        ("L", "Churn moved minus 3 points.", "Churn is up 3 points."),
+        ("L", "It ships minus the export.", "It ships with the export."),
     ],
 }
 
@@ -156,6 +238,24 @@ def _case_test(cases):
 
 for _name, _cases in CASES.items():
     setattr(Cases, "test_" + _name.replace(" ", "_"), _case_test(_cases))
+
+
+class Weekday(unittest.TestCase):
+    TODAY = datetime.date(2026, 12, 22)
+
+    def test_a_time_or_a_count_is_no_day_of_the_month(self):
+        for text in ("Meet Friday 3 pm at the office.", "On Friday 12 teams met.", "Friday 3pm works.",
+                     "Send it Friday the 3 pm slot."):
+            with self.subTest(text=text):
+                self.assertEqual(F.weekday_problems(text, self.TODAY), [])
+
+    def test_a_wrong_weekday_is_still_noted(self):
+        for text in ("Meet Tuesday the 6th.", "Meet Tuesday 6.", "Meet on Friday 3, at noon.", "Meet Tue 29 Dec.",
+                     "Meet Tuesday the 6th at 3 pm."):
+            with self.subTest(text=text):
+                got = F.weekday_problems(text, self.TODAY)
+                self.assertEqual(len(got), 0 if "29" in text else 1, got)
+        self.assertEqual(len(F.weekday_problems("Meet Fri 29 Dec.", self.TODAY)), 1)
 
 
 if __name__ == "__main__":
