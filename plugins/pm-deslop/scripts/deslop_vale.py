@@ -23,6 +23,12 @@ NOT_RE2 = re.compile(r"\(\?<[=!]|\(\?[=!]|\\[1-9]|\(\?>|[*+?}]\+")
 LEVEL = {"error": "error", "warning": "warning"}
 
 
+def _re2_escapes(pat):
+    """Python's \\uXXXX and \\UXXXXXXXX as \\x{...}, the one spelling RE2 has."""
+    return re.sub(r"(?<!\\)((?:\\\\)*)\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8}))",
+                  lambda m: m.group(1) + "\\x{%x}" % int(m.group(2) or m.group(3), 16), pat)
+
+
 def _yaml_str(s):
     return "'" + str(s).replace("'", "''") + "'"
 
@@ -47,7 +53,7 @@ def rule_yaml(rule):
         return None, "structural rule (code)"
     if NOT_RE2.search(pat) or "\\x00" in pat:
         return None, "uses a lookaround or backreference, which Vale's RE2 engine cannot run"
-    pat = re.sub(r"\(\?P<\w+>", "(?:", pat)
+    pat = _re2_escapes(re.sub(r"\(\?P<\w+>", "(?:", pat))
     head[3] = "ignorecase: " + ("true" if "i" in spec.get("flags", "") else "false")
     return "\n".join(head + ["nonword: true", "raw:", f"  - {_yaml_str(pat)}"]) + "\n", None
 
