@@ -66,6 +66,10 @@ LINK_DEF = re.compile(r"(?m)^[ \t]{0,3}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<target><[^<>
 URL = re.compile(r"https?://[^\s)>\]]*[^\s)>\].,;:!?]")
 QUOTE_LINE = re.compile(r"(?m)^[ \t]*>.*$")
 QUOTED = re.compile(r'"(?P<q>[^"\n]+)"|“(?P<c>[^“”\n]+)”')
+# The same, over line ends inside one paragraph (not into the next block, as CODE_SPAN). Only fix reads
+# it: one stray quote mark would hide a paragraph from lint.
+_IN_PARA = r"\n(?![ \t\x00]*(?:\n|\Z)|[ \t]*(?:[*+-][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|>|\||```|~~~))"
+QUOTED_WRAP = re.compile(rf'"(?P<q>(?:[^"\n]|{_IN_PARA})+)"|\u201c(?P<c>(?:[^\u201c\u201d\n]|{_IN_PARA})+)\u201d')
 # An unclosed comment or script runs to the end of the text, as in a browser; a tag stops at the
 # next "<". Both keep a run of "<" or "<!--" linear instead of quadratic.
 HTML_SCRIPT = re.compile(r"(?is)<(script|style)\b.*?(?:</\1>|\Z)|<!--.*?(?:-->|\Z)")
@@ -85,13 +89,19 @@ def _sub_mask(rx, text):
     return rx.sub(lambda m: _blank(m.group(0)), text)
 
 
-def _mask_quoted(text):
+def _mask_quoted(text, rx=QUOTED):
     def one(m):
         g = "q" if m.group("q") is not None else "c"
         s, e = m.start(g) - m.start(), m.end(g) - m.start()
         whole = m.group(0)
         return whole[:s] + _blank(whole[s:e]) + whole[e:]
-    return QUOTED.sub(one, text)
+    return rx.sub(one, text)
+
+
+def _mask_wrapped_quotes(masked):
+    """A mask() result with the words of a quotation that wraps over a line end blanked too:
+    somebody's own words, which fix never edits and lint still reads."""
+    return _mask_quoted(masked, QUOTED_WRAP)
 
 
 def fence_lines(text):
@@ -714,7 +724,8 @@ def find_multi_sentence_bullets(text, masked, opts):
 
 def find_scene_openers(text, masked, opts):
     """A paragraph that opens on the state of the world. The phrase has to open the paragraph,
-    or the rule would fire on ordinary sentences that mention the era."""
+    or the rule would fire on ordinary sentences that mention the era. Its findings carry the
+    phrase, so allow can clear one."""
     prev_blank = True
     for n, line in enumerate(masked.split("\n"), 1):
         s = line.strip(MASK + " \t")
@@ -726,7 +737,7 @@ def find_scene_openers(text, masked, opts):
             off = len(line) - len(body)
             m = SCENE.search(body[:120])
             if m and m.start() <= 20:
-                yield n, off + m.start() + 1, "opens on the state of the world; start with the point"
+                yield n, off + m.start() + 1, "opens on the state of the world; start with the point", m.group(0)
         prev_blank = False
 
 
@@ -897,6 +908,9 @@ STRUCT_RULES = [
     Rule("thin-text", "length", "warning", "long for what it says", finder=find_thin_text),
 ]
 STRUCT_NAMES = {r.name for r in STRUCT_RULES}
+# The structural rule whose finding is a phrase, so allow can match it. The others count words, lines
+# or sentences: there is no text for a regex to match.
+PHRASE_STRUCT = {"scene-opener"}
 
 # One line, one finding: a 45-word bullet with two sentences says "split this" once.
 SUPERSEDED_BY = {"multi-sentence-bullet": ("long-bullet", "compound-bullet")}
@@ -995,12 +1009,23 @@ def load_rules(cfg=None, store=None, learned=True, errors=None):
             rules.append(rule_from_spec(spec, "builtin" if spec["_file"] == str(DEFAULT_RULES) else "custom"))
         except ValueError as e:
             errors.append(f"{spec.get('_file')}: {e}")
+    for name in [*sorted(STRUCT_NAMES - PHRASE_STRUCT), "names"]:
+        spec = specs.get(name, {})
+        if name == "names" and ("terms" in spec or "pattern" in spec):
+            continue        # a phrase rule of your own under that name
+        for where, given in ((f"{spec.get('_file')}: {name}: allow", spec.get("allow")),
+                             (f"config allow: {name}", (cfg.get("allow") or {}).get(name))):
+            if given:
+                errors.append(f"{where}: has no effect: this rule's findings hold no phrase to match; "
+                              "to switch the rule off, put it in disable")
     for r in STRUCT_RULES:
         spec = specs.get(r.name, {})
         if not spec.get("enabled", r.default_on):
             continue
+        ok, bad = _allowed(spec.get("allow", ())) if r.name in PHRASE_STRUCT else ([], [])
+        errors += [f"{spec.get('_file')}: {r.name}: allow {b}" for b in bad]
         rr = Rule(r.name, r.category, spec.get("level", r.level), spec.get("message", r.message),
-                  finder=r.finder, scope=r.scope, weight=spec.get("weight", r.weight))
+                  finder=r.finder, scope=r.scope, weight=spec.get("weight", r.weight), allow=ok)
         rules.append(rr)
     if cfg.get("names"):
         import deslop_names as N  # noqa: PLC0415
@@ -1016,7 +1041,7 @@ def load_rules(cfg=None, store=None, learned=True, errors=None):
     disable = set(cfg.get("disable", [])) | retired
     allow = cfg.get("allow") or {}
     for r in rules:
-        if r.name in allow:
+        if r.name in allow and (r.rx is not None or r.name in PHRASE_STRUCT):
             ok, bad = _allowed(allow[r.name])
             r.allow += [re.compile(a, re.I) for a in ok]
             errors += [f"config allow: {r.name}: {b}" for b in bad]
@@ -1112,6 +1137,7 @@ def lint(text, fmt="md", rules=None, opts=None, disable=(), lines=None):
     for raw in (False, True):
         masks[(raw, False)] = mask(text, fmt, raw=raw)
         masks[(raw, True)] = fold_apostrophes(masks[(raw, False)])
+    kept_quotes = _mask_wrapped_quotes(masks[(False, False)]) if fmt == "md" else None
     starts = _line_starts(text)
     src_lines = text.split("\n")
     found = []
@@ -1127,8 +1153,9 @@ def lint(text, fmt="md", rules=None, opts=None, disable=(), lines=None):
             continue
         masked = masks[(rule.raw, rule.spec.get("fold_quotes") is not False)]
         if rule.finder:
-            for ln, col, detail in rule.finder(text, masked, opts):
-                add(rule, ln, col, detail)
+            for ln, col, detail, *phrase in rule.finder(text, masked, opts):
+                if not any(a.search(p) for p in phrase for a in rule.allow):
+                    add(rule, ln, col, detail)
             continue
         for m in rule.rx.finditer(masked):
             if not m.group(0).strip() or MASK in m.group(0):
@@ -1139,6 +1166,8 @@ def lint(text, fmt="md", rules=None, opts=None, disable=(), lines=None):
             rep = rule.fix(m) if rule.fix else None
             if rep is not None and fact_tokens(m.group(0)) - fact_tokens(rep):
                 rep = None
+            if rep is not None and kept_quotes and not rule.raw and MASK in kept_quotes[m.start():m.end()]:
+                rep = None      # in a quotation that wraps: fix leaves it
             at = m.group(0).find(shown) if shown else 0
             ln, col = _pos(starts, m.start() + max(at, 0))
             word = " ".join(shown.split())
@@ -1225,6 +1254,8 @@ def fix_lines(text, rules=None, disable=(), lines=None):
         moved = 0
         for rule in rules:
             masked = masked_for(rule, text)
+            if not rule.raw:
+                masked = _mask_wrapped_quotes(masked)
             edits = []
             starts = None if live is None else _line_starts(text)
             for m in rule.rx.finditer(masked):

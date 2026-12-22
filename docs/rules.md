@@ -119,7 +119,7 @@ A rule takes either `terms` (phrase: suggestion; a suggestion that starts with `
 
 - `level`, `weight`, `message`, `suggest`, `why`
 - `replace`: a fixed replacement
-- `allow`: regexes that clear a match
+- `allow`: regexes that clear a match (phrase and pattern rules, and `scene-opener`; on another structural rule it prints an error)
 - `scan: "raw"`: also look inside URLs and quotes
 - `error_from`: an error rule that is a warning until it fires this many times in one text
 - `pairs_per_sentence`: for `error_from`, two hits in one sentence count once
