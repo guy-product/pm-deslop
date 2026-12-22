@@ -2670,6 +2670,75 @@ def lost_dates(before, after):
         _mark_changes(period_occurrences(before), period_occurrences(after), lambda b, a: a.val == b.val)
 
 
+_QUARTER_YEAR = re.compile(r"(Q[1-4]|H[12])(?:FY)?(\d{4}|\d{2})?")
+
+
+def _dates_said(text):
+    """[(key, year or None, shown)] for each date ("March 3, 2026"), quarter and half of text: key is
+    the date without its year. A year alone is left out: it is not matched one to one."""
+    out = []
+    for _s, _e, raw, cands in date_hits(text):
+        y, m, day = cands[0]
+        out.append((("slash", m, day) if ambiguous_date(cands) else (m, day), y, raw))
+    for m in QUARTER.finditer(text):
+        q = _QUARTER_YEAR.fullmatch(re.sub(r"[\s']", "", m.group(0)))
+        if q:
+            y = q.group(2)
+            out.append((q.group(1), int(y) + (2000 if len(y) == 2 else 0) if y else None, m.group(0)))
+    return out
+
+
+def _date_counts(before, after):
+    """{(key, year): [times in BEFORE, times in AFTER, shown]}. A date said with no year counts with
+    the one year its day is said with; with two such years it is a date of its own."""
+    b, a = _dates_said(before), _dates_said(after)
+    # "3/4/2026" is the day the texts also say in words, whichever way it is read.
+    said = {key for key, _y, _s in b + a}
+
+    def day(key):
+        if key[0] != "slash":
+            return key
+        return next((k for k in (key[1:], key[:0:-1]) if k in said), key)
+    b, a = ([(day(key), y, shown) for key, y, shown in x] for x in (b, a))
+    years = {}
+    for key, y, _s in b + a:
+        if y is not None:
+            years.setdefault(key, set()).add(y)
+    out = {}
+    for side, dates in ((0, b), (1, a)):
+        for key, y, shown in dates:
+            if y is None and len(years.get(key, ())) == 1:
+                y = next(iter(years[key]))
+            out.setdefault((key, y), [0, 0, shown])[side] += 1
+    return out
+
+
+def date_shifts(counts):
+    """[(shown, date it lost to)] for each date BEFORE says n times and AFTER fewer, while AFTER says
+    another date more often: one of the items that shared it may have another date now. "Both due
+    March 3" merges two and adds none."""
+    more = [c for c in counts.values() if c[1] > c[0]]
+    less = [c for c in counts.values() if c[0] > c[1] > 0]
+
+    def times(n):
+        return "once" if n == 1 else f"{n} times"
+    return [(f"{x[2]} (said {times(x[0])}, now {times(x[1])}; {y[2]} is said {times(y[1])}, was "
+             f"{times(y[0]) if y[0] else 'not there'})", x[2], y[2]) for x, y in zip(less, more)]
+
+
+def quarter_years(counts):
+    """{shown: raw} for each quarter or half of BEFORE that AFTER says with another year only: "Q1
+    2027" turned into "Q1 2031", though 2027 stands elsewhere."""
+    out = {}
+    for (key, y), (n, m, shown) in counts.items():
+        if y is None or not n or m or not isinstance(key, str) or counts.get((key, None), [0, 0])[1]:
+            continue
+        to = next((c[2] for (k, y2), c in counts.items() if k == key and y2 not in (None, y) and c[1] > c[0]), None)
+        if to:
+            out[f"{shown} (now {to})"] = shown
+    return out
+
+
 def lost_id_parts(before, after):
     """[(shown, raw)] for each id of BEFORE whose place in a "from X to Y" span AFTER turned."""
     if before == after:
@@ -2779,7 +2848,8 @@ NEG_SKIP = {"be", "been", "being", "is", "are", "was", "were", "am", "do", "does
             "had", "will", "would", "can", "could", "should", "may", "might", "must", "yet", "ever",
             "really", "always", "currently", "still", "also", "even", "the", "a", "an", "any", "to",
             "longer", "more", "fully", "officially", "actually", "get", "got"}
-# "not only", "not just", "not all": a hedge or a contrast, not a flip of one fact.
+# "not only", "not just", "not all": a hedge or a contrast, not a negation of the word after it. "Not
+# all", "not every" and "not always" that lose their "not" are read by _universal_flips.
 NEG_CANCEL = {"only", "just", "merely", "necessarily", "quite", "exactly", "sure", "much", "as", "all",
               "every", "always", "one", "matter", "that", "too", "so", "least", "bad", "until"}
 _CLAUSE = re.compile(r"[.,;:!?()\[\]\n]|\s(?:but|and|or|while|whereas|although)\s")
@@ -3567,6 +3637,157 @@ def _negation_trades(before, after):
     return out
 
 
+# "Not all plans include SSO" turned into "All plans include SSO": a hedge made a universal claim.
+_UNIVERSAL = {"all", "every", "always"}
+_UNIVERSAL_SAID = _UNIVERSAL | {"each"}
+_HEDGED = re.compile(r"(?i)(?:\bnot|\bcannot|n['\u2019]t)\b[^.!?\n]{0,80}?\s(?:all|every|always)\b")
+# A sentence runs over a line end, not into the next block.
+_SENT_END = re.compile(r"([.!?;:](?=[\s\"')\]\u201d*_]|$)|\n(?=[ \t]*(?:\n|[-*+|#>]|\d+[.)][ \t]))|\|)")
+_PART_WORDS = {"some", "most", "many", "few", "several", "certain", "sometimes", "usually", "often", "mostly",
+               "rarely", "partly", "only"}
+# Words that narrow a universal: "all plans except Free", "always finishes when retries are on".
+_NARROW = {"if", "when", "whenever", "once", "unless", "except", "excluding", "besides", "barring", "almost",
+           "nearly", "practically", "virtually"}
+_NARROW_PHRASE = re.compile(r"(?i)\b(?:other than|apart from|aside from|(?:all|every|each)(?:[ \t]+[\w'\u2019-]+){0,2}[ \t]+but)\b")
+_CLAIM_SPLIT = re.compile(r"[,()\[\]\u2014]|\s(?:but|and|or|while|whereas|although|because|so)\s", re.I)
+_FLIP_SCANNED = 50      # claims compared with each hedge, so a long text of one claim stays linear
+
+
+class _Said:
+    """One clause: the stems of its words, the words as typed, and what narrows its sentence."""
+
+    def __init__(self, stems, shown, narrow, order=()):
+        self.stems, self.shown, self.narrow, self.order = stems, shown, narrow, order
+
+
+@_once
+def _universals(text):
+    """(hedged, stated, partial): the clauses that say "not all", "not every" or "not always"; the
+    ones that say "all", "every", "each" or "always" with nothing against it; and the ones that say a
+    part ("some", "only") or negate, the ways an honest rewrite keeps a hedge."""
+    hedged, stated, partial = [], [], []
+    stop = LEAD | NOT_UNIT | NEG_SKIP | _UNIVERSAL_SAID | {"one", "single", "them"}
+    parts = _SENT_END.split(text)
+    for sent, end in zip(parts[::2], parts[1::2] + [""]):
+        low = [w.lower() for w in _ALPHA_WORD.findall(sent)]
+        if not low:
+            continue
+        narrow = _NARROW.intersection(low) | {m.group(0).lower() for m in _NARROW_PHRASE.finditer(sent)}
+        for clause in _CLAIM_SPLIT.split(sent):
+            toks = _ALPHA_WORD.findall(clause)
+            low = [w.lower() for w in toks]
+            content = [(i, _stem(w)) for i, w in enumerate(low)
+                       if len(w) >= 3 and w not in stop and not _is_negator(w)]
+            stems = frozenset(st for _i, st in content)
+            if not stems:
+                continue
+            at = next((i for i, w in enumerate(low) if w in _UNIVERSAL_SAID
+                       and not (w == "all" and i and low[i - 1] == "at" and i > 1 and _is_negator(low[i - 2]))), None)
+            shown = " ".join(toks if at is None else toks[max(0, at - 4):at + 7])
+            said = _Said(stems, shown, narrow)
+            negated = any(_is_negator(w) for w in (low if at is None else low[:at]))
+            if at is not None and not negated:
+                said.order = tuple(st for i, st in content if i > at)
+                if end != "?":
+                    stated.append(said)
+                continue
+            if negated or _PART_WORDS.intersection(low):
+                partial.append(said)
+            if at is None or low[at] not in _UNIVERSAL:
+                continue
+            # The negator reaches the universal over helper words alone ("does not yet always",
+            # "is not in all"); in "does not cover all plans" it negates "cover".
+            j = at - 1
+            while j > 0 and not _is_negator(low[j]) and (low[j] in NEG_SKIP or low[j] in stop):
+                j -= 1
+            if low[j] == "not" or low[j] == "cannot" or low[j].replace("\u2019", "'").endswith("n't"):
+                hedged.append(said)
+    return hedged, stated, partial
+
+
+def _fresh(claims, old):
+    """claims with each one old holds word for word taken out, one to one."""
+    from collections import Counter  # noqa: PLC0415
+    have, out = Counter(c.stems for c in old), []
+    for c in claims:
+        if have[c.stems]:
+            have[c.stems] -= 1
+        else:
+            out.append(c)
+    return out
+
+
+def _likeness(x, y):
+    return len(x.stems & y.stems) / len(x.stems | y.stems)
+
+
+def _universal_flips(before, after):
+    """[(stem, msg, line text)] for each "not all", "not every" or "not always" of BEFORE that AFTER
+    says without its "not". One said as a part ("only some plans"), narrowed ("all plans except
+    Free", "all Enterprise plans" where BEFORE names Enterprise) or left out is none."""
+    if before == after or not _HEDGED.search(before.replace("\n", " ")):
+        return []
+    hedged, stated_b, partial_b = _universals(before)
+    if not hedged:
+        return []
+    _h, stated_a, partial_a = _universals(after)
+    hedged = _fresh(hedged, partial_a)
+    stated = _fresh(stated_a, stated_b)
+    if not hedged or not stated:
+        return []
+    kept = _fresh(partial_a, partial_b)
+    words_b = {_stem(w) for w in _ALPHA_WORD.findall(before)}
+
+    def index(claims):
+        by = {}
+        for c in claims:
+            for st in c.stems:
+                by.setdefault(st, []).append(c)
+        return by
+
+    def near(claim, by):
+        # The claims that share its rarest words first.
+        out = {}
+        for st in sorted(claim.stems, key=lambda s: (len(by.get(s, ())), s)):
+            for c in by.get(st, ())[:_FLIP_SCANNED]:
+                out.setdefault(id(c), c)
+            if len(out) >= _FLIP_SCANNED:
+                break
+        return list(out.values())
+
+    def same_claim(h, s):
+        both = h.stems & s.stems
+        if len(both) < min(2, len(h.stems)) or s.narrow - h.narrow:
+            return False
+        extra = s.stems - h.stems
+        if extra and not s.stems >= h.stems and (2 * len(both) < min(len(h.stems), len(s.stems)) or extra <= words_b):
+            return False        # another thing BEFORE speaks of
+        # "All Enterprise plans include SSO": the words that say which plans, up to the second word
+        # the two share.
+        seen, which = 0, set()
+        for st in s.order:
+            seen += st in both
+            if seen > 1:
+                break
+            which.add(st)
+        return not (which - h.stems) & words_b
+
+    by_stated, by_kept, by_old = index(stated), index(kept), index(stated_b)
+    out, used = [], set()
+    for h in hedged:
+        cands = [(_likeness(h, s), -i, s) for i, s in enumerate(near(h, by_stated))
+                 if id(s) not in used and same_claim(h, s)]
+        if not cands:
+            continue
+        like, _i, s = max(cands, key=lambda c: c[:2])
+        if any(_likeness(h, k) >= like for k in near(h, by_kept)) or \
+                any(_likeness(s, o) > like for o in near(s, by_old)):
+            continue
+        used.add(id(s))
+        out.append((s.shown.lower(), f"{h.shown} -> {s.shown} (the negation was dropped)", s.shown))
+    return out
+
+
 _NO_LONGER = re.compile(r"(?i)\bno[ \t]+longer[ \t]+((?:[A-Za-z]+[ \t]+){0,2}?)([A-Za-z]{3,})")
 _FIX_WORDS = re.compile(r"(?i)\b(?:fix|fixed|fixes|resolved|resolves|previously|used[ \t]+to|would)\b")
 
@@ -3642,6 +3863,7 @@ def _negation_flips(before, after, kinds=False, need=None):
                 msg = (f"{phrase} -> the negation \"{word}\" was dropped" if kind == "dropped"
                        else f"{phrase} (a negation was added)")
                 out.append((_subject_key(word), msg, kind))
+    out += [(stem, msg, "dropped") for stem, msg, _s in _universal_flips(raw_b, raw_a)]
     return out if kinds else [(s, m) for s, m, _k in out]
 
 
@@ -3854,6 +4076,13 @@ def _verify(before, after, floor=0.0, allow_drop=(), grew="", known=frozenset())
     swapped_dates = dict(lost_dates(before, after))
     moved += [("date", v) for v in swapped_dates if "(swapped with" in v]
     swapped_dates = {v: r for v, r in swapped_dates.items() if "(swapped with" not in v}
+    # A quarter kept with another year: the year is one fact with it, not one more lost number.
+    counts = _date_counts(before, after) if before != after else {}
+    requartered = quarter_years(counts)
+    swapped_dates.update(requartered)
+    if requartered and "number" in lost_by:
+        years = _inner_tokens(requartered.values())
+        lost_by["number"] = [v for v in lost_by["number"] if lost_nums[v] not in years]
     if swapped_dates:
         gone = set(lost_by.get("date", ()))
         lost_by.setdefault("date", []).extend(v for v, raw in swapped_dates.items() if raw not in gone)
@@ -3865,8 +4094,11 @@ def _verify(before, after, floor=0.0, allow_drop=(), grew="", known=frozenset())
     moved += [("name", f"{b.val} (swapped with {q.val})")
               for b, q in name_swaps(before, after, set(fb.get("name", ())) - gone)]
     # A row whose label stands on both sides with another value in it.
-    moved += [("row", f"{label}: {bv} (now {av})", after.count(chr(10), 0, at) + 1)
-              for label, bv, av, at in row_changes(before, after)]
+    rows = row_changes(before, after)
+    moved += [("row", f"{label}: {bv} (now {av})", after.count(chr(10), 0, at) + 1) for label, bv, av, at in rows]
+    # A date two items shared, said fewer times while another date is said more; a row says it already.
+    moved += [("date", v) for v, x, y in date_shifts(counts)
+              if not any(x in bv and y in av for _l, bv, av, _at in rows)]
     return _verdict(lines, lost_by, flips, need, added_neg, lost_nums, swapped_dates, moved, after,
                     allow_drop, used, dropped, cut, floor, grew)
 
@@ -5110,6 +5342,12 @@ def _added_negations(rewrite, srcs, lines, allow, new):
         if not need[stem] & (seen | answered) and not negation_waived(stem, allow, need):
             _neg_new(new, no, msg, lines[no - 1] if 0 < no <= len(lines) else "", stem, need)
             seen.add(stem)
+    # "Not all plans" in the sources said as "all plans".
+    for stem, msg, shown in _universal_flips(srcs.raw, raw_rewrite):
+        if not negation_waived(stem, allow, need):
+            m = re.search(r"\W+".join(map(re.escape, shown.split())), raw_rewrite)
+            no = raw_rewrite.count("\n", 0, m.start()) + 1 if m else 1
+            _neg_new(new, no, msg, lines[no - 1] if no <= len(lines) else "", stem, need)
 
 
 
