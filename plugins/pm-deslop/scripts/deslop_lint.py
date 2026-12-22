@@ -928,7 +928,7 @@ def load_specs(files, errors=None):
     specs = {}
     for f in files:
         try:
-            data = json.loads(pathlib.Path(f).read_text(encoding="utf-8"))
+            data = json.loads(pathlib.Path(f).read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             continue
         except (OSError, ValueError) as e:
