@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
-import time
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -149,7 +149,7 @@ class QuarterYear(unittest.TestCase):
 
 
 class NotAll(unittest.TestCase):
-    """"Not all", "not every" and "not always" that lose their "not"."""
+    """"Not all", "not every" and "not always" that lose or gain their "not", or are cut whole."""
 
     def both(self, before, after, allow=()):
         """(verify passes, the added-fact check passes)."""
@@ -168,6 +168,40 @@ class NotAll(unittest.TestCase):
             ("Not all plans include SSO. Not all plans include SCIM.",
              "All plans include SSO. Not all plans include SCIM.")]
 
+    ADDED = [("All plans include SSO.", "Not all plans include SSO."),
+             ("Every team needs SSO.", "Not every team needs SSO."),
+             ("Each team needs SSO.", "Not every team needs SSO."),
+             ("The export always finishes.", "The export does not always finish."),
+             ("The export always finishes.", "The export doesn\u2019t always finish."),
+             ("- All plans include SSO\n- Exports run nightly", "- Not all plans include SSO\n- Exports run nightly"),
+             ("All plans include SSO. All plans include export.",
+              "Not all plans include SSO. All plans include export.")]
+
+    CUT = [("Not all plans include SSO.", "Plans include SSO."),
+           ("Not all plans include SSO yet.", "Plans include SSO and exports run nightly."),
+           ("Not every team needs SSO.", "Teams need SSO."),
+           ("Not every job has finished.", "Jobs have finished."),
+           ("Not all of the jobs finished.", "The jobs finished."),
+           ("Not all data is encrypted.", "Data is encrypted."),
+           ("The export does not always finish.", "The export finishes."),
+           ("- Not all plans include SSO\n- Exports run nightly", "- Plans include SSO\n- Exports run nightly"),
+           ("Not all plans include SSO: only Enterprise plans do.", "Plans include SSO.")]
+
+    # What BEFORE already says of a part, said as "not all".
+    PARTLY = ["All plans except Free include SSO.", "All plans include SSO, but Free does not.",
+              "All plans include SSO. Free does not.", "All plans include SSO. The Free plan is the exception.",
+              "Some plans don't include SSO.", "Most plans include SSO.",
+              "Only some plans include SSO. All plans include export."]
+
+    # A bare plural that is another claim, or that says its limit itself.
+    LIMITED = ["Most plans include SSO.", "All plans except Free include SSO.", "Enterprise plans include SSO.",
+               "Plans may include SSO.", "Plans include SSO, but not Free.", "Plans include SSO, except on Free.",
+               "Plans include SSO. Free does not.", "Plans include SSO: Pro and Enterprise.",
+               "Plans include SSO (Pro and up).", "On Enterprise, plans include SSO.",
+               "Plans include SSO, starting with Pro.", "Do plans include SSO?", "Plans with SSO.",
+               "Check which plans include SSO.", "Plans that include SSO cost more.", "| Plans include SSO | Partly |",
+               "Plans include export.", "Pro, Business and Enterprise plans include SSO."]
+
     KEPT = [("Not all plans include SSO.", "Some plans don't include SSO."),
             ("Not all plans include SSO.", "Only some plans include SSO."),
             ("Not all plans include SSO.", "Some plans include SSO."),
@@ -183,7 +217,7 @@ class NotAll(unittest.TestCase):
             ("Not only admins can export.", "Admins can export.")]
 
     def test_the_lost_not_is_refused_in_both_checks(self):
-        for before, after in self.LOST:
+        for before, after in self.LOST + self.ADDED + self.CUT:
             with self.subTest(before=before, after=after):
                 self.assertEqual(self.both(before, after), (False, False))
 
@@ -198,21 +232,107 @@ class NotAll(unittest.TestCase):
             with self.subTest(after=after):
                 self.assertEqual(F._universal_flips("Not all plans include SSO.", after), [])
 
+    def test_a_part_said_as_not_all_or_a_limited_plural_is_no_flip(self):
+        for before in self.PARTLY:
+            with self.subTest(before=before):
+                self.assertEqual(self.both(before, "Not all plans include SSO."), (True, True))
+        for after in self.LIMITED:
+            with self.subTest(after=after):
+                self.assertEqual(F._universal_flips("Not all plans include SSO.", after), [])
+        for before, after in (
+                ("Not all plans include SSO. Plans include export.", "Only some plans include SSO. Plans include export."),
+                ("Not all plans include SSO. Plans include export.", "Plans include export."),
+                ("Not all export jobs finish.", "Export jobs."), ("Not every team needs SSO.", "Team needs SSO."),
+                ("SSO is on Enterprise. All plans include export.", "Not all plans include SSO."),
+                ("All Enterprise plans include SSO.", "Not all plans include SSO.")):
+            with self.subTest(before=before, after=after):
+                self.assertEqual(F._universal_flips(before, after), [])
+
     def test_the_printed_flag_clears_that_claim_only(self):
-        before = "Not all plans include SSO. Not every team needs training."
-        after = "All plans include SSO. Every team needs training."
-        out = "\n".join(F.verify(before, after)[2])
-        flags = ("all plans include sso", "every team needs training")
-        for f in flags:
-            self.assertIn(f'--allow-drop "{f}"', out)
-            self.assertEqual(self.both(before, after, (f,)), (False, False))
-        self.assertEqual(self.both(before, after, flags), (True, True))
+        hedged = "Not all plans include SSO. Not every team needs training."
+        stated = "All plans include SSO. Every team needs training."
+        universal = ("all plans include sso", "every team needs training")
+        for before, after, flags in ((hedged, stated, universal), (stated, hedged, universal),
+                                     (hedged, "Plans include SSO. Teams need training.",
+                                      ("plans include sso", "teams need training"))):
+            out = "\n".join(F.verify(before, after)[2])
+            new = {v.token for _no, _k, v, _l in F.added(after, F.Sources([before]))}
+            self.assertEqual(new, set(flags))
+            for f in flags:
+                with self.subTest(after=after, flag=f):
+                    self.assertIn(f'--allow-drop "{f}"', out)
+                    self.assertEqual(self.both(before, after, (f,)), (False, False))
+            self.assertEqual(self.both(before, after, flags), (True, True))
+
+    def test_the_three_commands_refuse_and_the_flag_clears(self):
+        for before, after, flag in (("All plans include SSO.", "Not all plans include SSO.", "all plans include sso"),
+                                    ("Not all plans include SSO.", "Plans include SSO.", "plans include sso")):
+            tmp = pathlib.Path(tempfile.mkdtemp(dir=T.FAKE_HOME))
+            old, new = tmp / "old.md", tmp / "new.md"
+            old.write_text(before + "\n", encoding="utf-8")
+            new.write_text(after + "\n", encoding="utf-8")
+            for args in (["verify", str(old), str(new)], ["facts", str(new), str(old)],
+                         ["check", str(new), "--before", str(old)], ["check", str(new), "--source", str(old)]):
+                with self.subTest(after=after, args=args[0]):
+                    r = T.run(args)
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertIn(flag, r.stdout + r.stderr)
+                    r = T.run(args + ["--allow-drop", flag])
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_long_text_of_one_claim_stays_fast(self):
-        for before in ("Not all plans include SSO. " * 7000, "not " * 50000, "not all " * 25000):
-            t = time.perf_counter()
-            F._universal_flips(before, before.replace("Not all", "All").replace("not", "all") + "All done here.")
-            self.assertLess(time.perf_counter() - t, 10.0)
+        def work(unit, n):
+            before = unit * n
+            for after in (before.replace("Not all", "All").replace("not", "all") + "All done here.",
+                          before.replace("Not all plans", "Plans").replace("not all", "plans")):
+                F._universal_flips(before, after)
+                F._universal_flips(after, before)
+        for unit, count in (("Not all plans include SSO. ", 7000), ("not ", 50000), ("not all ", 25000)):
+            with self.subTest(unit=unit):
+                T.assert_fast(self, lambda n: work(unit, n), count, 10.0, unit)
+
+
+class SpeedHelper(unittest.TestCase):
+    """common.assert_fast: a slow machine passes, a quadratic step does not. The clock counts steps
+    of the work, so these never depend on the machine."""
+
+    def setUp(self):
+        self.now, self.sizes = 0.0, []
+
+    def fast(self, cost, limit=1.0, size=1000):
+        def work(n):
+            self.sizes.append(n)
+            self.now += cost(n, len(self.sizes))
+        T.assert_fast(self, work, size, limit, "x", clock=lambda: self.now)
+
+    def test_a_quadratic_function_fails(self):
+        def steps(n, _try):
+            return sum(1 for _i in range(n) for _j in range(n)) * 2e-6       # 2 s at 1000, 0.5 s at 500
+        with self.assertRaisesRegex(self.failureException, "slower than linear"):
+            self.fast(steps)
+        self.assertEqual(len(set(self.sizes)), 4)
+
+    def test_a_quadratic_function_fails_on_a_slow_first_half_try_too(self):
+        with self.assertRaises(self.failureException):
+            self.fast(lambda n, k: n * n * 2e-6 * (3 if k == 3 else 1))
+
+    def test_a_slow_first_try_passes(self):
+        self.fast(lambda n, k: n * 5e-4 * (4 if k == 1 else 1))
+        self.assertEqual(len(self.sizes), 2)
+
+    def test_a_slow_machine_passes_when_the_work_is_linear(self):
+        self.fast(lambda n, _k: n * 2e-3)
+        self.assertEqual(len(self.sizes), 4)
+
+    def test_work_far_over_the_limit_fails_at_once(self):
+        with self.assertRaisesRegex(self.failureException, "over 5 times"):
+            self.fast(lambda n, _k: n * 1e-2)
+        self.assertEqual(len(self.sizes), 1)
+
+    def test_no_other_test_compares_a_clock_with_a_limit(self):
+        for p in sorted(pathlib.Path(__file__).resolve().parent.glob("test_*.py")):
+            with self.subTest(file=p.name):
+                self.assertNotRegex(p.read_text(encoding="utf-8"), r"time\.(?:perf_counter|time|monotonic)\(")
 
 
 class AutoSlash(T.TempDir, unittest.TestCase):
