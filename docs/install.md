@@ -5,7 +5,7 @@
 Install the Claude Code plugin (Claude Code 2.1.292 or later, and Python 3.10 or later on your PATH, which its hooks and skill run):
 
 ```bash
-claude plugin install pm-deslop --marketplace guyproductmanagement-lab/pm-deslop
+claude plugin install pm-deslop --marketplace guy-product/pm-deslop
 ```
 
 Or try the CLI with no install.
@@ -13,7 +13,7 @@ Or try the CLI with no install.
 Clone the repo, then, with Python 3.10 or later (`python3` on macOS and Linux, `py -3` on Windows), score the sample draft that ships with it:
 
 ```bash
-git clone https://github.com/guyproductmanagement-lab/pm-deslop && cd pm-deslop
+git clone https://github.com/guy-product/pm-deslop && cd pm-deslop
 python3 plugins/pm-deslop/scripts/deslop.py score plugins/pm-deslop/examples/before.md     # macOS, Linux
 py -3 plugins/pm-deslop/scripts/deslop.py score plugins/pm-deslop/examples/before.md       # Windows
 ```
@@ -36,7 +36,7 @@ On your own text, run the same commands with your file in place of `before.md`, 
 
 The command in the quickstart installs it. From a local clone or a fork, give the folder instead. From the clone's top folder (`cd ../../..` from where the steps above leave you): `claude plugin install pm-deslop --marketplace ./`. From anywhere else, the clone's path works too, relative or absolute.
 
-Inside a session, `/plugin marketplace add guyproductmanagement-lab/pm-deslop` and `/plugin install pm-deslop@pm-deslop` do the same. The plugin adds the `/deslop` skill and five hooks. Its `post`, `pre`, `stop` and `prompt` hooks do nothing until you turn on `lint_hook`, `gate` or `auto`. The `session` hook speaks only when a major rule waits for your answer (see [Major rules](learning.md#major-rules)).
+Inside a session, `/plugin marketplace add guy-product/pm-deslop` and `/plugin install pm-deslop@pm-deslop` do the same. The plugin adds the `/deslop` skill and five hooks. Its `post`, `pre`, `stop` and `prompt` hooks do nothing until you turn on `lint_hook`, `gate` or `auto`. The `session` hook speaks only when a major rule waits for your answer (see [Major rules](learning.md#major-rules)).
 
 Install may print "11 userConfig options not yet set". That is expected and safe to ignore: every option has a default, and the `post`, `pre`, `stop` and `prompt` hooks stay off until you turn them on. A hook that denies a send names the full path of `deslop.py` in the plugin folder, so you can run `check` without a clone.
 
