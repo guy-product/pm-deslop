@@ -114,6 +114,7 @@ Each false alarm below fails safe. Every refusal, in both checks, prints the `--
 - "Only" said as "nobody except" ("Nobody except owners can change the plan"), read as an added negation: `--allow-drop nobody`
 - "Do not ... before" or "do not ... until" said as "after" ("Do not deploy before Friday" as "Deploy after Friday"), read as a negation turned: `--allow-drop "deploy friday"`, as printed
 - A clock time in another form ("3:00 pm" as "3pm", or "3 p.m." as "15:00"), read as a lost number: `--allow-drop "00 pm"`, as printed
+- "The fourth quarter" of something other than a year, with its "of" cut or added ("the fourth quarter of play" as "the fourth quarter"), read as a date: `--allow-drop "Q4"`, as printed
 - Two warnings on honest rewrites, never blocking: "3% compared to 5% in Q2" said as "3%, down from 5% in Q2", and a name and a date read as swapped when a sentence is reordered ("HubSpot (swapped with November)")
 
 Known gaps:
