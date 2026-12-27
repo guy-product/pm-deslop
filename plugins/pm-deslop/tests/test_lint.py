@@ -324,7 +324,7 @@ class Cli(T.TempDir, unittest.TestCase):
         env.pop("PYTHONDONTWRITEBYTECODE", None)
         cache = T.SCRIPTS / "__pycache__"
         before = set(cache.glob("*")) if cache.exists() else set()
-        r = T.run(["-"], stdin="Plain text.\n", env=env, store=self.store)
+        r = T.run(["-"], stdin="Plain text.\n", env=env, store=self.store, process=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         after = set(cache.glob("*")) if cache.exists() else set()
         self.assertEqual(after - before, set())

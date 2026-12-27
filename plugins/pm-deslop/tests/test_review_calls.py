@@ -102,11 +102,13 @@ class SharedDates(unittest.TestCase):
 
     def test_the_receipt_is_still_written(self):
         x, y = "March 3, 2026", "April 7, 2026"
-        cfg = C.load(T.FAKE_HOME)
-        passed, out, _rp = G.run_check(self.PAY.format(x, y, y), cfg, before=self.PAY.format(x, x, y), floor=0,
-                                       write=False)
-        self.assertTrue(passed, out)
-        self.assertIn(BY_HAND, "\n".join(out))
+        with tempfile.TemporaryDirectory() as store:
+            cfg = C.load(store)
+            passed, out, rp = G.run_check(self.PAY.format(x, y, y), cfg, before=self.PAY.format(x, x, y), floor=0,
+                                          store=store)
+            self.assertTrue(passed, out)
+            self.assertIn(BY_HAND, "\n".join(out))
+            self.assertTrue(rp and pathlib.Path(rp).is_file(), rp)
 
     def test_honest_rewrites_do_not_warn(self):
         x, y = "March 3, 2026", "April 7, 2026"

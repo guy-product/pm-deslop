@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import re
+import sys
 import unittest
 
-import common as T
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import common as T  # noqa: E402
 import deslop_config as C  # noqa: E402
 import deslop_learn as LL  # noqa: E402
 import deslop_lint as L  # noqa: E402

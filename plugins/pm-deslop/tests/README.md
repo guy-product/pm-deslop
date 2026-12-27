@@ -33,4 +33,7 @@ Every test uses its own temp store: `DESLOP_HOME`, `HOME` and `USERPROFILE` poin
 - `test_draft.py`: `budget`, `verify --draft` and `check --draft` against the draft target, `voice` and `voice measure`, a cut hype title, the interjection fix and the opt-in punctuation rules
 - `test_auto.py`: automatic de-slop, the prompt test, the stop hold read from a transcript, `run.sh prompt` and `stop` with the option off and on
 - `test_learn.py`: the learn loop, from a correction to an error, expiry, retirement, major rules, `learn diff`, the SessionStart hook and the ledger files
+- `test_facts_audit.py`: fact and name checks settled in the December 2026 review, each fault with a case that must be refused or passed and its controls, the weekday note, and name sets
+- `test_fix_safety.py`: what `--fix` may touch (grammar, protected text, HTML), what the CLI says when an input or a setting cannot be read, and what the learning loop keeps
+- `test_review_calls.py`: calls settled in the December 2026 review: wrapped quotes, `allow`, shared dates, a quarter and its year, "not all", names set once, the speed helper, and receipts
 - `common.py`: the temp store, the in-process CLI runner and `DESLOP_FULL_TESTS`; `run.py`: the parallel runner

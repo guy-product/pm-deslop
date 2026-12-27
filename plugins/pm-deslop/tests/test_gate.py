@@ -624,8 +624,9 @@ class ShellFilter(NeedsBash, T.TempDir, unittest.TestCase):
                 cfg = C.load(str(self.store))
                 cfg["gate"] = True
                 py = G.hook_pre(payload, cfg)
-                if py and py["hookSpecificOutput"]["permissionDecision"] == "deny":
-                    self.assertTrue(self.run_sh(None, raw=raw), raw)
+                self.assertTrue(py, raw)
+                self.assertEqual(py["hookSpecificOutput"]["permissionDecision"], "deny", raw)
+                self.assertTrue(self.run_sh(None, raw=raw), raw)
         if not T.FULL:
             return     # the 17 MiB payload runs in the full run only
         big = json.dumps({"tool_name": "Bash", "tool_input": {

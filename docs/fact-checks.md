@@ -141,7 +141,7 @@ Known gaps:
 - Two quarters that share the word ("the first and second quarters") are not read as "Q1 and Q2"
 - A changed noun, verb or adjective with no number, negation or limit on it is not read: "the customer pays" turned into "the vendor pays", "may" into "must", "approved" into "rejected", "rises" into "falls". Nor is a hedge verb cut: "The data suggests latency caused the drop" turned into "Latency caused the drop"
 - "Not only" is read as "not": "The export is not only for admins" turned into "The export is for admins" is not refused
-- A hedge cut whole is refused only when the rest of its sentence stays word for word: with a word added, swapped or cut ("Not all plans include SSO" as "Plans come with SSO", "Not all jobs finish on time" as "Jobs finish"), or right after a label ("Note: plans include SSO"), it is not
+- A hedge cut whole is not always refused. It is refused when the claim comes back bare, in another number or without a tail word too ("Not every job has finished" as "Jobs have finished", "Not all plans include SSO yet" as "Plans include SSO"). It is not refused when the verb is swapped ("Not all plans include SSO" as "Plans come with SSO"), part of the claim is cut ("Not all jobs finish on time" as "Jobs finish"), a word is added before or after it ("Our plans include SSO", "Plans include SSO today"), or it comes right after a label the source did not have ("Note: plans include SSO")
 - `check --source` alone looks only for what a rewrite adds, so a bound or a value it drops ("iOS 17 and later" turned into "iOS 17") needs `--before` (the skill always passes it)
 
 How the cut side decides a capitalised word is a name:

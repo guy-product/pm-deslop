@@ -131,12 +131,12 @@ def _run_here(args, stdin, e):
     return _Done(args, rc, out.getvalue(), err.getvalue())
 
 
-def run(args, stdin=None, env=None, store=None):
+def run(args, stdin=None, env=None, store=None, process=False):
     e = dict(env or ENV)
     if store:
         e["DESLOP_HOME"] = str(store)
     _CALLS[0] += 1
-    if not FULL and _CALLS[0] % SAMPLE_EVERY:
+    if not process and not FULL and _CALLS[0] % SAMPLE_EVERY:
         return _run_here(args, stdin, e)
     return subprocess.run([sys.executable, "-I", CLI] + list(args), input=stdin, capture_output=True,
                           text=True, encoding="utf-8", env=e, timeout=120)
