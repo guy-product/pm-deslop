@@ -1067,6 +1067,12 @@ class ClaimsTurned(unittest.TestCase):
         ("All plans include audit logs, apart from the trial plan.", "All plans include audit logs."),
         ("The job runs unless the queue is empty.", "The job runs if the queue is empty."),
         ("Alerts fire unless the monitor is muted.", "Alerts fire if the monitor is muted."),
+        ("Do not merge unless the tests pass.", "Do not merge if the tests pass."),
+        ("Nothing is deleted unless you confirm.", "Nothing is deleted if you confirm."),
+        ("Customers can't export unless they are admins.", "Customers can't export if they are admins."),
+        ("Do not merge if the tests fail.", "Do not merge unless the tests fail."),
+        ("Unless the flag is on, the old editor loads.", "If the flag is on, the old editor loads."),
+        ("Any plan except the starter tier supports webhooks.", "Any plan supports webhooks."),
         ("Some customers asked for SSO.", "Most customers asked for SSO."),
         ("Customers on releases prior to 2.0 must migrate.", "Customers on releases after 2.0 must migrate."),
     ]
@@ -1077,6 +1083,11 @@ class ClaimsTurned(unittest.TestCase):
         ("Every plan except Free includes audit logs.", "Audit logs are in every plan except Free."),
         ("Alerts fire unless the monitor is muted.", "Alerts fire if the monitor is not muted."),
         ("The job runs unless the queue is empty.", "Unless the queue is empty, the job runs."),
+        ("Do not merge unless the tests pass.", "Do not merge if the tests do not pass."),
+        ("The job runs unless the queue is empty.", "The job runs except when the queue is empty."),
+        ("Unless noted, prices are in dollars.", "Prices are in dollars except where noted."),
+        ("We can ship 3 fixes or lower the price.", "We can lower the price or ship 3 fixes."),
+        ("The desk is closed before 9.30 am.", "The desk is open after 9.30 am."),
         ("Customers on releases prior to 2.0 must migrate.", "Customers on releases before 2.0 must migrate."),
         ("Customers on versions prior to v3.2 must migrate.", "Customers on versions before v3.2 must migrate."),
     ]
@@ -1106,6 +1117,9 @@ class ClaimsTurned(unittest.TestCase):
         text = "\n".join(F.verify("Upgrade to at least v3.2 now.", "Upgrade to v3.2 now.", floor=0)[2])
         self.assertIn("at least v3.2", text)
         self.assertNotIn("vv", text)
+        text = "\n".join(F.verify("Stay on at least version 3.2.", "Stay on version 3.2.", floor=0)[2])
+        self.assertIn("at least version 3.2", text)
+        self.assertNotIn("version version", text)
 
 
 class FlagsAndLines(unittest.TestCase):

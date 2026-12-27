@@ -1,5 +1,6 @@
 """What fix may touch, what the CLI says when an input or a setting cannot be read, and what the
-learning loop keeps. Each class pairs the broken case with a control that must stay as it was."""
+learning loop keeps. Each class pairs the broken case with a control that must stay as it was.
+Run: python -I tests/test_fix_safety.py"""
 from __future__ import annotations
 
 import json

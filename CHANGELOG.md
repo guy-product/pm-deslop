@@ -5,12 +5,13 @@
 **Run `check` again on texts you already checked:** the fact checks refuse changes they used to pass.
 
 - A size limit turned is refused: "smaller than 20 MB" into "larger than 20 MB", "5 days or less" into "5 days or more". "20 MB or smaller" said as "at most 20 MB", and "no larger than 20 MB" as "up to 20 MB", now pass
-- An exception cut from "all" or "every" is refused: "All plans except the trial plan" turned into "All plans"
-- "Unless" turned into "if" is refused, and "unless the monitor is muted" said as "if the monitor is not muted" passes
+- An exception cut from "all", "every" or "any" is refused: "All plans except the trial plan" turned into "All plans"
+- "Unless" turned into "if" is refused, and "unless the monitor is muted" said as "if the monitor is not muted" or "except when the monitor is muted" passes
 - "Some" turned into "most" is refused
 - `fix` turns "prior to 2.0" into "before 2.0", and `check` no longer refuses that
 - A word in `known_names` counts inside a sentence too, also when it is a frequent word ("Free", "Mark")
-- A lost "at least v3.2" is printed as it was written, not as "vv3.2"
+- A lost "at least v3.2" is printed as it was written, not as "vv3.2", and "at least version 3.2" not as "version version 3.2"
+- The example company in the hype-opener rule is now Brightwater Labs
 - [What the fact checks read](docs/fact-checks.md) names more of what still gets past them, and the plugin's description no longer says the receipt "proves" every fact is there
 
 ## 0.3.4 (2026-12-27)

@@ -1176,9 +1176,10 @@ _CMP1 = {"approximately": "approx", "roughly": "approx", "nearly": "approx", "al
 _CMP_WEAK = {"about": "approx", "around": "approx", "over": "gt", "above": "gt", "under": "lt",
              "below": "lt"}
 _RELEASE_NO = re.compile(r"\d+(?:\.\d+)+")
+_DOT_TIME = re.compile(r"(?i)[ \t]*[ap]\.?m\b")
 _CMP_TRAIL = re.compile(r"\+(?![\w$])|[ \t]+(?:or|and)[ \t]+(?:(more|later|above|higher|newer|greater|over|up|larger|bigger)|"
                         r"(less|fewer|earlier|below|lower|older|under|smaller))\b", re.I)
-_UNIT_GAP = re.compile(r"[ \t]+[A-Za-z]{1,12}(?=[ \t]+or[ \t]+(?:more|less|fewer|greater|larger|smaller|bigger|higher|lower)\b)")
+_UNIT_GAP = re.compile(r"[ \t]+[A-Za-z]{1,12}(?=[ \t]+or[ \t]+(?:more|less|fewer|greater|larger|smaller|bigger|higher|lower)\b(?![ \t]+(?:the|a|an|our|your|their|its|this|that)\b))")
 # "from 31% to 38%": the low end of "X to Y" is its "from".
 _TO_NEXT = re.compile(r"[ \t]+to[ \t]+(?:(?i:version|ver\.?|release)[ \t]+|[vV](?=\d))?"
                       r"(?:[A-Z]{1,2}(?=\$))?[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d")
@@ -1308,7 +1309,8 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
         # "below version 4.1": before a version too.
         if cmp_ != "approx" and (versioned or _PCT_OR_CUR.search(text, start, end)):
             weak = False
-    elif prev and prev[-1] in ("before", "after") and (versioned or _RELEASE_NO.fullmatch(text, start, end)):
+    elif prev and prev[-1] in ("before", "after") and (
+            versioned or (_RELEASE_NO.fullmatch(text, start, end) and not _DOT_TIME.match(text, end))):
         # "releases before 2.0" is "prior to 2.0". Weak: "before" is often a time.
         cmp_, weak, used = "lt" if prev[-1] == "before" else "gt", True, 1
     # "6.x or earlier": a version family's wildcard sits between the number and its bound.
@@ -1885,7 +1887,11 @@ def _number_occurrences(text, after=False):
         glued = start - 1 if version and bare[:1] in "vV" else start
         if qstart < glued:
             # "fell 2 points", "at least 5 seats": the words that make it this fact.
-            shown = text[qstart:glued] + shown
+            lead = text[qstart:glued]
+            if version and bare[:1] not in "vV":
+                # "at least version 3.2": shown already opens with "version".
+                lead = re.sub(r"(?i)(?:version|ver\.?|release)[ \t]+$", "", lead)
+            shown = lead + shown
         own = [ctx_key(w) for w in _CTX_TOK.findall(text[glued:end]) if any(c.isdigit() for c in w)]
         ctx = clauses.words(start, own)
         if label and not version and not platform:
@@ -3244,6 +3250,43 @@ _NEED_NO = re.compile(r"(?i)\b(needs?|needed|requires?|required)[ \t]+no[ \t]+")
 _EXCLUDE = re.compile(r"(?i)\bexclud(e|es|ed|ing)\b")
 _UNLESS_AUX = re.compile(r"(?i)\bunless\b((?:[ \t]+[\w'\u2019-]+){1,4}?)[ \t]+(is|are|was|were|has|have|had|can|does|do|did|will)\b(?![ \t]+not\b)")
 _UNLESS = re.compile(r"(?i)\bunless\b")
+# "except when the queue is empty" is "unless the queue is empty".
+_EXCEPT_IF = re.compile(r"(?i)\bexcept[ \t]+(?:when|if|where)\b")
+_WORD_Q = re.compile(r"[\w'’]+")
+_COND = re.compile(r"(?i)\b(unless|if|when|once)\b([^,;:.!?\n]+)")
+
+
+def _conditions(text):
+    """[(unless, stems of the condition, it is negated, the rest of its sentence is negated, stems of that rest, shown)]"""
+    out = []
+    for sent, _end, _low in _sentences(_EXCEPT_IF.sub("unless", text)):
+        for m in _COND.finditer(sent):
+            rest = sent[:m.start()] + " " + sent[m.end():]
+            stems = _claim_words(m.group(2))
+            if stems:
+                out.append((m.group(1).lower() == "unless", stems, *(any(map(_is_negator, _WORD_Q.findall(t)))
+                            for t in (m.group(2), rest)), _claim_words(rest), " ".join(m.group().split())))
+    return out
+
+
+def _unless_flips(before, after):
+    """[(key, line_no, message, kind)]: "Do not merge unless the tests pass" said as "Do not merge if
+    the tests pass", or back. The clause reader keeps one yes or no per clause, so a "not" in the
+    sentence hides it. "Merge only if the tests pass" turns the rest of the sentence too, and passes."""
+    if not re.search(r"(?i)\bunless\b|\bexcept[ \t]+(?:when|if|where)\b", before + "\n" + after):
+        return []
+    cb, ca = _conditions(before), _conditions(after)
+    said_b, said_a = {(c[0], *sorted(c[1])) for c in cb}, {(c[0], *sorted(c[1])) for c in ca}
+    out = []
+    for u, stems, neg, rest, main, shown in cb:
+        if (u, *sorted(stems)) in said_a:
+            continue
+        for v, st, n, r, own, said in ca:
+            if v != u and st == stems and n == neg and r == rest and main and (main <= own or own <= main) and (v, *sorted(st)) not in said_b:
+                out.append((_row_key(re.sub(r"^\S+", "", shown)), 1, f'{shown} -> "{said}" (a condition turned)',
+                            "dropped" if u else "added"))
+                break
+    return out
 
 
 @_once
@@ -3261,6 +3304,7 @@ def _pol_read(text):
     text = _YET_TO.sub(lambda m: m.group(1) + " not ", text)
     text = _NEED_NO.sub(lambda m: "do not " + m.group(1) + " any ", text)
     text = _EXCLUDE.sub(lambda m: "not includ" + m.group(1), text)
+    text = _EXCEPT_IF.sub("unless", text)
     text = _UNLESS_AUX.sub(lambda m: "if" + m.group(1) + " " + m.group(2) + " not", text)
     text = _UNLESS.sub("if not", text)
     claims = []
@@ -3518,9 +3562,12 @@ def _claim_flips_read(before, after):
         needs.setdefault(key, set()).update(full)
         subjects[(key, seg)] = own
     nb, na = [c[:5] for c in nb], [c[:5] for c in na]
+    out = _unless_flips(before, after)
+    for key, _no, msg, _kind in out:
+        needs.setdefault(key, set()).update(_claim_words(msg.split(" -> ")[0]))
     if not (cb or ca or nb or na):
-        return (), needs
-    out, seen = [], set()
+        return tuple(out), needs
+    seen = {(key, kind) for key, _no, _msg, kind in out}
     for claims, other, side in ((cb, after, "before"), (ca, before, "after"), (nb, after, "before"),
                                 (na, before, "after")):
         what = "a negation turned" if claims is nb or claims is na else "a yes/no answer turned"
@@ -4155,7 +4202,7 @@ def _exception_flips(before, after):
     old = {u.stems for u in _limits(before) if u.kind == "all"}
     for sent, end, low in _sentences(before) if full else ():
         m = _EXCEPT.search(sent)
-        if not m or end == "?" or not (_UNIVERSAL_SAID | _ANYBODY).intersection(low) or any(map(_is_negator, low)):
+        if not m or end == "?" or not (_UNIVERSAL_SAID | _ANYBODY | {"any"}).intersection(low) or any(map(_is_negator, low)):
             continue
         stems = {st for i, st in _content(low) if low[i] not in _LIMIT_NOISE | {"except", "excluding", "besides", "other", "apart", "aside"}}
         named = next((w.lower() for w in _ALPHA_WORD.findall(sent[m.end():]) if w.lower() not in LEAD), "")
