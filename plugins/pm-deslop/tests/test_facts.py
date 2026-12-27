@@ -962,6 +962,13 @@ class Speed(unittest.TestCase):
             with self.subTest(shape=name):
                 T.assert_fast(self, work, 200_000, self.BUDGET, name)
 
+    def test_every_limit_and_time_turned(self):
+        def work(n):
+            before = "".join(f"Only owners can change plan w{i % 997}x before {i % 12 + 1}:{i % 60:02d} pm.\n"
+                             for i in range(n // 48))
+            F.verify(before, before.replace("Only owners", "Anyone").replace("before", "after"))
+        T.assert_fast(self, work, 200_000, self.BUDGET, "limits and times")
+
 
 SETS = [{"canonical": "Billing Service", "aliases": ["payments backend", "BS"], "case_sensitive": True,
          "note": "architecture doc"},

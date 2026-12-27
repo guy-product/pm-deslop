@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.4 (2026-12-27)
+
+**Run `check` again on texts you already checked:** the fact checks refuse changes they used to pass.
+
+- A limit lifted or added is refused: "Only owners can change the plan" turned into "Anyone can change the plan" or "Owners can change the plan", "Some plans" into "All plans", and each the other way round. An "only" inside a sentence that is cut ("You can only export CSV files") is a warning, and a filler "only" says nothing
+- "Before" a clock time, a weekday or a month turned into "after" it, or back, is refused. The same turn around an event ("before the migration") is a warning
+- Quarters and halves in words are read: "the second quarter of 2027" is "Q2 2027", and turned into the third quarter it is refused
+- "Prior to 3pm" said as "before 3pm" passes
+- [What the fact checks read](docs/fact-checks.md) lists what these checks still miss
+
 ## 0.3.3 (2026-12-22)
 
 - A "not" added to "all", "every" or "always" is refused: "All plans include SSO" turned into "Not all plans include SSO"
