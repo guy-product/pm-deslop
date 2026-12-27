@@ -15,7 +15,7 @@ The default rules are in [plugins/pm-deslop/rules/default.json](../plugins/pm-de
 | `placeholder` | error | | `[NEED SPECIFIC: ...]`, `[insert ...]`, `lorem ipsum` |
 | `scene-opener` | error | | a paragraph that opens on the state of the world: "In today's fast-paced world", "In today's rapidly evolving data landscape", "In the age of AI", not "In today's meeting" or "In today's market the price of copper rose" |
 | `sign-off` | warning | | "let me know if you", "feel free to reach out", "happy to help", "don't hesitate to contact" |
-| `stock-opener` | warning | yes, deletes a lone "Sure!", "Absolutely!" or "Of course!" at a sentence start | "I'd be happy to", "Let's dive in", "Certainly.", "Sure! Here's", "I hope this email finds you well", "We're thrilled to announce", "Haulio is thrilled to announce", "We can't wait to show you", "Thank you so much for reaching out" |
+| `stock-opener` | warning | yes, deletes a lone "Sure!", "Absolutely!" or "Of course!" at a sentence start | "I'd be happy to", "Let's dive in", "Certainly.", "Sure! Here's", "I hope this email finds you well", "We're thrilled to announce", "Brightwater Labs is thrilled to announce", "We can't wait to show you", "Thank you so much for reaching out" |
 | `filler` | warning | yes, where the swap is exact | "in order to", "due to the fact that", "utilize", "we leverage", "can leverage" |
 | `throat-clearing` | warning | yes, when the lead-in ends in "that" | "It is worth noting that", "It's important to remember", "It is crucial to note that" |
 | `signposting` | warning | yes, for three of them | "Additionally,", "Furthermore,", "Moreover,", "In other words,", "Simply put,", "That being said," at a sentence start |

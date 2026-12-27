@@ -1053,6 +1053,61 @@ class Cli(T.TempDir, unittest.TestCase):
                     self.assertIn("--help lists every command", r.stdout)
 
 
+class ClaimsTurned(unittest.TestCase):
+    """A size limit, an exception or an "unless" turned is refused both ways, its printed flags clear
+    it, and the same claim in other words passes."""
+    TURNED = [
+        ("Uploads must be smaller than 20 MB.", "Uploads must be larger than 20 MB."),
+        ("Latency is lower than 40 ms.", "Latency is higher than 40 ms."),
+        ("Uploads must be 20 MB or smaller.", "Uploads must be 20 MB or larger."),
+        ("Refunds take 5 days or less.", "Refunds take 5 days or more."),
+        ("Teams with 5 seats or more get SSO.", "Teams with 5 seats or fewer get SSO."),
+        ("Every plan except Free includes audit logs.", "Every plan includes audit logs."),
+        ("All plans except the trial plan include audit logs.", "All plans include audit logs."),
+        ("All plans include audit logs, apart from the trial plan.", "All plans include audit logs."),
+        ("The job runs unless the queue is empty.", "The job runs if the queue is empty."),
+        ("Alerts fire unless the monitor is muted.", "Alerts fire if the monitor is muted."),
+        ("Some customers asked for SSO.", "Most customers asked for SSO."),
+        ("Customers on releases prior to 2.0 must migrate.", "Customers on releases after 2.0 must migrate."),
+    ]
+    SAME = [
+        ("Uploads must be 20 MB or smaller.", "Uploads must be at most 20 MB."),
+        ("Uploads can be no larger than 20 MB.", "Uploads can be up to 20 MB."),
+        ("Refunds take 5 days or less.", "Refunds take up to 5 days."),
+        ("Every plan except Free includes audit logs.", "Audit logs are in every plan except Free."),
+        ("Alerts fire unless the monitor is muted.", "Alerts fire if the monitor is not muted."),
+        ("The job runs unless the queue is empty.", "Unless the queue is empty, the job runs."),
+        ("Customers on releases prior to 2.0 must migrate.", "Customers on releases before 2.0 must migrate."),
+        ("Customers on versions prior to v3.2 must migrate.", "Customers on versions before v3.2 must migrate."),
+    ]
+
+
+    def test_turned_is_refused_and_its_flags_clear_it(self):
+        for b, a in self.TURNED:
+            with self.subTest(before=b, after=a):
+                _ok, rc, lines = F.verify(b, a, floor=0)
+                self.assertEqual(rc, 1, lines)
+                flags = tuple(re.findall(r'--allow-drop "([^"]+)"', "\n".join(lines)))
+                self.assertTrue(flags, lines)
+                self.assertNotEqual(F.verify(b, a, floor=0, allow_drop=flags)[1], 1, flags)
+
+    def test_the_same_claim_in_other_words_passes(self):
+        for b, a in self.SAME:
+            with self.subTest(before=b, after=a):
+                self.assertNotEqual(F.verify(b, a, floor=0)[1], 1, F.verify(b, a, floor=0)[2])
+                self.assertEqual(F.added(a, F.Sources([b])), [])
+
+    def test_a_known_name_counts_inside_a_sentence(self):
+        for b, a in (("The team moved from Free to Pro.", "The team moved to Pro."),
+                     ("The budget was approved by Mark on Tuesday.", "The budget was approved on Tuesday.")):
+            self.assertEqual(F.verify(b, a, floor=0, known=F.known_names(["Free", "Mark"]))[1], 1)
+
+    def test_a_lost_version_is_shown_with_one_v(self):
+        text = "\n".join(F.verify("Upgrade to at least v3.2 now.", "Upgrade to v3.2 now.", floor=0)[2])
+        self.assertIn("at least v3.2", text)
+        self.assertNotIn("vv", text)
+
+
 class FlagsAndLines(unittest.TestCase):
     """A flag clears the row it names and no other; a row warning points at the row's own line."""
 

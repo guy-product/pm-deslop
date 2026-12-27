@@ -826,7 +826,7 @@ def _name_set(text, known=frozenset(), cut=frozenset()):
         if at_start(prefix):
             if strip_poss(w).lower() in known or not plain_word(w, lowers):
                 out.add(strip_poss(w))
-        elif w.lower() not in common:
+        elif w.lower() not in common or strip_poss(w).lower() in known:
             out.add(w)
     return out
 
@@ -1161,19 +1161,24 @@ DIR_BETTER = {"improved", "improves", "improve", "better"}
 _DIR_VERB = DIR_UP | DIR_DOWN
 DIR_WORSE = {"worsened", "worsens", "worsen", "regressed", "degraded", "worse"}
 _CMP3 = {("no", "more", "than"): "le", ("not", "more", "than"): "le", ("no", "less", "than"): "ge",
-         ("no", "fewer", "than"): "ge"}
+         ("no", "fewer", "than"): "ge", ("no", "larger", "than"): "le", ("no", "bigger", "than"): "le",
+         ("no", "greater", "than"): "le", ("no", "higher", "than"): "le", ("not", "larger", "than"): "le",
+         ("no", "smaller", "than"): "ge", ("no", "lower", "than"): "ge"}
 _CMP2 = {("at", "least"): "ge", ("up", "to"): "le", ("at", "most"): "le", ("more", "than"): "gt",
          ("greater", "than"): "gt", ("upwards", "of"): "gt", ("less", "than"): "lt", ("fewer", "than"): "lt",
          ("close", "to"): "approx", ("minimum", "of"): "ge", ("maximum", "of"): "le", ("max", "of"): "le",
          ("min", "of"): "ge", ("prior", "to"): "lt", ("earlier", "than"): "lt", ("older", "than"): "lt",
-         ("later", "than"): "gt", ("newer", "than"): "gt"}
+         ("later", "than"): "gt", ("newer", "than"): "gt", ("larger", "than"): "gt", ("bigger", "than"): "gt",
+         ("higher", "than"): "gt", ("smaller", "than"): "lt", ("lower", "than"): "lt"}
 _CMP1 = {"approximately": "approx", "roughly": "approx", "nearly": "approx", "almost": "approx",
          "approx": "approx", "circa": "approx", "exceeding": "gt", "minimum": "ge", "maximum": "le"}
 # Bounds that are often another word: "talked about", "over 3 sprints", "under 2 rules".
 _CMP_WEAK = {"about": "approx", "around": "approx", "over": "gt", "above": "gt", "under": "lt",
              "below": "lt"}
-_CMP_TRAIL = re.compile(r"\+(?![\w$])|[ \t]+(?:or|and)[ \t]+(?:(more|later|above|higher|newer|greater|over|up)|"
-                        r"(less|fewer|earlier|below|lower|older|under))\b", re.I)
+_RELEASE_NO = re.compile(r"\d+(?:\.\d+)+")
+_CMP_TRAIL = re.compile(r"\+(?![\w$])|[ \t]+(?:or|and)[ \t]+(?:(more|later|above|higher|newer|greater|over|up|larger|bigger)|"
+                        r"(less|fewer|earlier|below|lower|older|under|smaller))\b", re.I)
+_UNIT_GAP = re.compile(r"[ \t]+[A-Za-z]{1,12}(?=[ \t]+or[ \t]+(?:more|less|fewer|greater|larger|smaller|bigger|higher|lower)\b)")
 # "from 31% to 38%": the low end of "X to Y" is its "from".
 _TO_NEXT = re.compile(r"[ \t]+to[ \t]+(?:(?i:version|ver\.?|release)[ \t]+|[vV](?=\d))?"
                       r"(?:[A-Z]{1,2}(?=\$))?[-+\u2212$\u20ac\u00a3\u00a5]?\.?\d")
@@ -1303,9 +1308,15 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
         # "below version 4.1": before a version too.
         if cmp_ != "approx" and (versioned or _PCT_OR_CUR.search(text, start, end)):
             weak = False
+    elif prev and prev[-1] in ("before", "after") and (versioned or _RELEASE_NO.fullmatch(text, start, end)):
+        # "releases before 2.0" is "prior to 2.0". Weak: "before" is often a time.
+        cmp_, weak, used = "lt" if prev[-1] == "before" else "gt", True, 1
     # "6.x or earlier": a version family's wildcard sits between the number and its bound.
     wild = _WILD.match(text, end)
     tr = _CMP_TRAIL.match(text, wild.end() if wild else end)
+    if not tr and not wild:
+        gap = _UNIT_GAP.match(text, end)
+        tr = _CMP_TRAIL.match(text, gap.end()) if gap else None
     if tr and not cmp_:
         cmp_ = "le" if tr.group(2) else "ge"
         weak = False
@@ -1871,10 +1882,10 @@ def _number_occurrences(text, after=False):
         if parts[4]:
             # "$49 per seat per month" is shown whole: the rate is what changed.
             shown = text[start:_rate(text, rate_at, span=True)[1]]
-        if qstart < start:
-            # "fell 2 points", "at least 5 seats": the words that make it this fact.
-            shown = text[qstart:start] + shown
         glued = start - 1 if version and bare[:1] in "vV" else start
+        if qstart < glued:
+            # "fell 2 points", "at least 5 seats": the words that make it this fact.
+            shown = text[qstart:glued] + shown
         own = [ctx_key(w) for w in _CTX_TOK.findall(text[glued:end]) if any(c.isdigit() for c in w)]
         ctx = clauses.words(start, own)
         if label and not version and not platform:
@@ -2971,7 +2982,8 @@ def _is_negator(w):
     return w in NEGATORS or w.endswith("n't")
 
 
-_BOUND_MORE = {"more", "less", "fewer", "greater", "longer", "later", "earlier"}
+_BOUND_MORE = {"more", "less", "fewer", "greater", "longer", "later", "earlier", "larger", "smaller", "bigger",
+               "higher", "lower"}
 # After "no", words that are no noun ("no longer", "no one", "no more") and verbs that end a
 # noun run ("no customer data left the EU").
 _NO_NOT_NOUN = _BOUND_MORE | {"one", "matter", "doubt", "way", "need", "sooner"}
@@ -3230,6 +3242,8 @@ _YET_TO = re.compile(r"(?i)\b(has|have|had|is|are|was|were|am)[ \t]+yet[ \t]+to[
 _NEED_NO = re.compile(r"(?i)\b(needs?|needed|requires?|required)[ \t]+no[ \t]+")
 # "exclude" is "not include": "Prices exclude VAT" turned into "Prices include VAT" is a flip.
 _EXCLUDE = re.compile(r"(?i)\bexclud(e|es|ed|ing)\b")
+_UNLESS_AUX = re.compile(r"(?i)\bunless\b((?:[ \t]+[\w'\u2019-]+){1,4}?)[ \t]+(is|are|was|were|has|have|had|can|does|do|did|will)\b(?![ \t]+not\b)")
+_UNLESS = re.compile(r"(?i)\bunless\b")
 
 
 @_once
@@ -3247,6 +3261,8 @@ def _pol_read(text):
     text = _YET_TO.sub(lambda m: m.group(1) + " not ", text)
     text = _NEED_NO.sub(lambda m: "do not " + m.group(1) + " any ", text)
     text = _EXCLUDE.sub(lambda m: "not includ" + m.group(1), text)
+    text = _UNLESS_AUX.sub(lambda m: "if" + m.group(1) + " " + m.group(2) + " not", text)
+    text = _UNLESS.sub("if not", text)
     claims = []
     if "|" not in text and ":" not in text and "?" not in text:
         return text, claims
@@ -3981,6 +3997,7 @@ class _Limit:
     def __init__(self, kind, stems, shown, sent, lead, near, firm, mixed):
         self.kind, self.stems, self.shown, self.sent, self.lead = kind, stems, shown, sent, lead
         self.near, self.firm, self.mixed = near, firm, mixed
+        self.at, self.low = -1, ()
 
 
 def _limit_kind(low):
@@ -4037,6 +4054,7 @@ def _limits(text):
             first = max(0, min(at, len(toks) - 1) - 7) if at > 0 else 0
             out.append(_Limit(kind, stems, " ".join(toks[first:first + 14]), no, at == 0, near, firm,
                               kind != "all" and bool(_ANYBODY.intersection(low))))
+            out[-1].at, out[-1].low = at, low
     return out
 
 
@@ -4120,6 +4138,41 @@ def _limit_flips(before, after):
             row = (f"{pair[0].shown} -> {pair[1].shown}", pair[1].shown)
             (refused if u or x.lead else warned).append(row)
     return list(dict.fromkeys(refused)), list(dict.fromkeys(warned))
+
+
+_EXCEPT = re.compile(r"(?i)\b(?:except(?: for)?|excluding|besides|other than|apart from|aside from)\b")
+_FEW = {"some", "few", "several"}
+
+
+def _exception_flips(before, after):
+    """[(shown, words of AFTER)]: "all plans except Free" said as "all plans" with Free named nowhere, and
+    "some" said as "most". """
+    if before == after:
+        return []
+    out, stated = [], _limits(after)
+    full = [u for u in stated if u.kind == "all"]
+    words_a = _words_of(after) if full else set()
+    old = {u.stems for u in _limits(before) if u.kind == "all"}
+    for sent, end, low in _sentences(before) if full else ():
+        m = _EXCEPT.search(sent)
+        if not m or end == "?" or not (_UNIVERSAL_SAID | _ANYBODY).intersection(low) or any(map(_is_negator, low)):
+            continue
+        stems = {st for i, st in _content(low) if low[i] not in _LIMIT_NOISE | {"except", "excluding", "besides", "other", "apart", "aside"}}
+        named = next((w.lower() for w in _ALPHA_WORD.findall(sent[m.end():]) if w.lower() not in LEAD), "")
+        stems |= {_stem(named)} if named else set()
+        for u in full:
+            gone = stems - u.stems
+            if named and _stem(named) in gone and u.stems < stems and len(u.stems) > 1 and u.stems not in old \
+                    and not gone & words_a and not _taken_back(after, u):
+                out.append((f"{' '.join(sent.split())} -> {u.shown} (an exception was cut)", u.shown))
+                break
+    lb = _limits(before)
+    most = {c.stems for c in lb if c.kind == "some" and c.low[c.at] == "most"}
+    few = {c.stems: c for c in lb if c.kind == "some" and c.low[c.at] in _FEW and len(c.stems) > 1}
+    for u in stated:
+        if u.kind == "some" and u.low[u.at] == "most" and u.stems in few and u.stems not in most:
+            out.append((f"{few[u.stems].shown} -> {u.shown} (some became most)", u.shown))
+    return list(dict.fromkeys(out))
 
 
 _WEEKDAY_SRC = r"(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?|Sun)(?:day)?s?"
@@ -4565,9 +4618,10 @@ def _verify(before, after, floor=0.0, allow_drop=(), grew="", known=frozenset())
     moved += [("name", f"{b.val} (swapped with {q.val})")
               for b, q in name_swaps(before, after, set(fb.get("name", ())) - gone)]
     # "Only owners" said of anyone, and "before the 3pm call" said as after it.
-    for kind, (refused, warned) in (("limit", _limit_flips(before, after)), ("time", _order_flips(before, after))):
+    for kind, (refused, warned) in (("limit", _limit_flips(before, after)), ("time", _order_flips(before, after)),
+                                    ("limit", (_exception_flips(before, after), []))):
         if refused:
-            lost_by[kind] = [v for v, _w in refused]
+            lost_by[kind] = lost_by.get(kind, []) + [v for v, _w in refused if v not in lost_by.get(kind, [])]
         moved += [(kind, v, _line_at(after, w)) for v, w in warned]
     # A row whose label stands on both sides with another value in it.
     rows = row_changes(before, after)
@@ -5837,7 +5891,8 @@ def _line_at(text, shown):
 def _added_limits(rewrite, srcs, lines, new):
     """The added() rows for a claim the sources limit that the rewrite says of all, or back, and
     for a time turned from before to after."""
-    for kind, (refused, _w) in (("limit", _limit_flips(srcs.raw, rewrite)), ("time", _order_flips(srcs.raw, rewrite))):
+    for kind, (refused, _w) in (("limit", _limit_flips(srcs.raw, rewrite)), ("time", _order_flips(srcs.raw, rewrite)),
+                                ("limit", (_exception_flips(srcs.raw, rewrite), []))):
         for shown, words_ in refused:
             no = _line_at(rewrite, words_)
             new.append((no, kind, shown, lines[no - 1] if no <= len(lines) else ""))

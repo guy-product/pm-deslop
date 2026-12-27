@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: Cut a draft hard and strip the AI voice, check its facts against the original and the sources, then write the receipt the send gate checks. The receipt proves every fact is still there and nothing new was invented; moved values are flagged for a human, best effort, with the known gaps listed. Use for /deslop, "deslop this", "de-slop", "tighten this", "make it shorter", "does this sound like AI", "check this before I send it", "was this checked?", and whenever the user corrects a word or phrase you wrote ("don't say X", "stop writing X", "say Y instead") or hands back an edited version of your draft.
+description: Cut a draft hard and strip the AI voice, check its facts against the original and the sources, then write the receipt the send gate checks. The receipt says every fact the check reads is still there and none was added; it reads words, not meaning, and moved values are flagged for a human, best effort, with the known gaps listed. Use for /deslop, "deslop this", "de-slop", "tighten this", "make it shorter", "does this sound like AI", "check this before I send it", "was this checked?", and whenever the user corrects a word or phrase you wrote ("don't say X", "stop writing X", "say Y instead") or hands back an edited version of your draft.
 ---
 
 # deslop
