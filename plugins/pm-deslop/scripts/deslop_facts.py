@@ -1331,7 +1331,7 @@ def _num_parts(text, start, end, sign="", rate_at=None, span=False):
     direction = ""
     cw = _CMP_AFTER.match(text, end)
     if cw and not cmp_:
-        # "$3 lower per seat", "$3 less than Asana": the comparison word says which way.
+        # "$3 lower per seat", "$3 less than Lumenboard": the comparison word says which way.
         direction = "down" if cw.group(1).lower() in _CMP_DOWN else "up"
     if not direction and _PCT_SAID.search(text, start, end + 9):
         dn = _DIR_NOUN_AFTER.match(text, end)

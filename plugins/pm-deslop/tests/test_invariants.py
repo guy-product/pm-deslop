@@ -170,7 +170,7 @@ def generated():
         (["Severity", "First response"], [["Sev 1", "30 minutes"], ["Sev 2", "4 hours"], ["Sev 3", "1 day"]]),
         (["Severity", "Response"], [["Critical", "30 min"], ["Major", "4 h"], ["Minor", "2 days"]]),
         (["Plan", "History"], [["Free", "7 days"], ["Pro", "1 year"], ["Business", "7 days"]]),
-        (["Plan", "Price"], [["Us", "$15 per month"], ["Lumenboard", "$12 per month"], ["Corvex", "$15 per month"]]),
+        (["Plan", "Price"], [["Us", "$15 per month"], ["Lumenboard", "$12 per month"], ["Brindlewick", "$15 per month"]]),
         (["Feature", "Plan"], [["Audit logs", "Business"], ["SCIM", "Enterprise"], ["SSO", "Business"]]),
         (["Metric", "2025", "2026"], [["Revenue", "$3.1M", "$4.2M"], ["Customers", "310", "420"]]),
         (["Role", "Q1", "Q2"], [["Backend Engineers", "3", "5"], ["Designers", "1", "2"]]),
