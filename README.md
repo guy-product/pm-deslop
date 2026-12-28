@@ -5,15 +5,10 @@
 
 Give pm-deslop a draft and it flags the stock phrases, fixes the safe ones and checks the rewrite kept every fact and added none. It reads words, not meaning ([known gaps](docs/fact-checks.md)).
 
-What it does for you:
-
-- **Strips the AI voice.** Flags chatbot openers, filler and stock phrases, scores the text 0 to 100 and fixes the word swaps that cannot change meaning
-- **Catches hallucinations.** Any number, name, date or link the rewrite dropped or made up stops it
-- **Learns what you'd never say.** Your corrections and edits become rules, tested against your own writing first
-- **Unlearns too.** Unused learned rules expire, and a rule you keep overriding retires or asks you first
-- **Cuts to your voice.** A draft is cut to 40% of its words by default, counted, not guessed, and rewritten from its facts in your voice profile, measured from text you sent
-- **Holds a message back.** With the send gate on, a send, a clipboard copy or the end of a turn waits until the text passes
-- **Runs where you write.** A Claude Code plugin with a `/deslop` skill, or a CLI on its own: one folder of Python with no dependencies
+- **Strips the AI voice.** Scores the text 0 to 100 and fixes the safe word swaps
+- **Catches hallucinations.** A number, name, date or link the rewrite dropped or made up stops it
+- **Learns what you'd never say.** Your corrections become rules, and unused ones expire
+- **Cuts to your voice.** Down to 40% of the words by default
 
 ## See it
 
