@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6 (2026-12-28)
+
+- `/pm-deslop:deslop example` runs the sample draft
+- With no Python 3.10 or later, the skill asks to install it
+
 ## 0.3.5 (2026-12-27)
 
 **Run `check` again on texts you already checked:** the fact checks refuse changes they used to pass.

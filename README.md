@@ -27,23 +27,12 @@ Check:  every checked fact still present; "Five customers" where the notes say t
 
 Every command and its output: [docs/example.md](docs/example.md).
 
-## Try it (5 minutes)
-
-Needs Python 3.10 or later, with Claude Code 2.1.292 or later for the plugin, or git for the CLI. Install the plugin:
+## Try it
 
 ```bash
 claude plugin install pm-deslop --marketplace guy-product/pm-deslop
+claude "/pm-deslop:deslop example"
 ```
-
-Or score the sample draft with the CLI, no install (`py -3` in place of `python3` on Windows):
-
-```bash
-git clone https://github.com/guy-product/pm-deslop && cd pm-deslop && python3 plugins/pm-deslop/scripts/deslop.py score plugins/pm-deslop/examples/before.md
-```
-
-In Claude Code, run `/deslop` on a draft; on its own, `deslop.py check draft.md --before original.md`.
-
-Or let Claude do it: open Claude Code and say "install pm-deslop from https://github.com/guy-product/pm-deslop using its docs/install.md".
 
 ## More
 

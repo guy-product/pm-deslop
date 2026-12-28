@@ -9,6 +9,10 @@ The tool is `${CLAUDE_PLUGIN_ROOT}/scripts/deslop.py` (Python 3.10+, standard li
 
 The user's pass mark option is `${user_config.pass_mark}`. When that is a number other than 80, add `--pass-mark <that number>` to every `check` and `score`: the script does not see the option.
 
+**No Python 3.10 or later?** Check before anything else. Ask the user with AskUserQuestion: "pm-deslop needs Python, which is not on this computer. Install it now?" On a yes, install it: Windows `winget install -e --id Python.Python.3.13 --accept-package-agreements --accept-source-agreements`; Mac `brew install python`, or the installer from python.org when there is no brew; Linux the system's package manager. Then go on with what they asked. A new install is often not on this session's PATH: run it by its full path. On a no, stop and say what cannot run. On Windows, a `python` that prints "Python was not found" is a store stub, not Python.
+
+Asked for the "example", or to try it: the files are in `${CLAUDE_PLUGIN_ROOT}/examples`. Run `deslop.py score before.md`, then `deslop.py check after-final.md --before before.md --source ticket-notes.md`. Show the draft, its score, the rewrite and the check's result, then ask for a draft of their own.
+
 ## Cut a draft
 
 First decide whose text it is. A draft someone else wrote (an AI draft, text you or a skill wrote in this session, a template, a teammate's text the user hands over to cut) is cut to the draft target: at most 40% of its words unless the config's `draft_target` says otherwise. Chat, email and ticket text too: there is no short-text exception for a draft. The user's own text, lines they wrote and did not hand over, is not cut to a target: change only what they asked for.
