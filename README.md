@@ -3,12 +3,12 @@
 [![CI](https://github.com/guy-product/pm-deslop/actions/workflows/ci.yml/badge.svg)](https://github.com/guy-product/pm-deslop/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Give pm-deslop a draft and it flags the stock phrases, fixes the safe ones and checks the rewrite kept every fact and added none. It reads words, not meaning ([known gaps](docs/fact-checks.md)).
+Give it a draft and it strips the AI voice, then checks the rewrite's numbers, names, dates and links against the draft. It can miss a claim restated in other words ([known gaps](docs/fact-checks.md)).
 
-- **Strips the AI voice.** Scores the text 0 to 100 and fixes the safe word swaps
-- **Catches hallucinations.** A number, name, date or link the rewrite dropped or made up stops it
-- **Learns what you'd never say.** Your corrections become rules, and unused ones expire
-- **Cuts to your voice.** Down to 40% of the words by default
+- **Finds the stock phrases.** It scores the text 0 to 100 and makes the word swaps that cannot change meaning
+- **Catches hallucinations.** A number, name, date or link the rewrite dropped or made up stops the text
+- **Learns what you'd never say.** Your corrections and edits become rules
+- **Cuts hard.** The target is 40% of a draft's words by default
 
 ## See it
 
